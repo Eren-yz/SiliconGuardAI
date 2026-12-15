@@ -1,0 +1,200 @@
+{
+  "model_input_features": 444,
+  "anonymous_identifiers_only": true,
+  "dropped_high_missing_train": 24,
+  "dropped_high_missing_ids": [
+    "S085",
+    "S109",
+    "S110",
+    "S111",
+    "S157",
+    "S158",
+    "S220",
+    "S244",
+    "S245",
+    "S246",
+    "S292",
+    "S293",
+    "S358",
+    "S382",
+    "S383",
+    "S384",
+    "S492",
+    "S516",
+    "S517",
+    "S518",
+    "S578",
+    "S579",
+    "S580",
+    "S581"
+  ],
+  "constant_removed_train": 122,
+  "retained_after_filters": 444,
+  "random_forest_top_features": [
+    {
+      "feature_id": "S064",
+      "importance": 0.011985
+    },
+    {
+      "feature_id": "S059",
+      "importance": 0.010967
+    },
+    {
+      "feature_id": "S153",
+      "importance": 0.009753
+    },
+    {
+      "feature_id": "S065",
+      "importance": 0.009714
+    },
+    {
+      "feature_id": "S426",
+      "importance": 0.009131
+    },
+    {
+      "feature_id": "S040",
+      "importance": 0.008755
+    },
+    {
+      "feature_id": "S562",
+      "importance": 0.007934
+    },
+    {
+      "feature_id": "S539",
+      "importance": 0.007088
+    },
+    {
+      "feature_id": "S441",
+      "importance": 0.0064
+    },
+    {
+      "feature_id": "S477",
+      "importance": 0.00608
+    },
+    {
+      "feature_id": "S301",
+      "importance": 0.005961
+    },
+    {
+      "feature_id": "S002",
+      "importance": 0.005913
+    },
+    {
+      "feature_id": "S063",
+      "importance": 0.005846
+    },
+    {
+      "feature_id": "S341",
+      "importance": 0.005821
+    },
+    {
+      "feature_id": "S038",
+      "importance": 0.00554
+    },
+    {
+      "feature_id": "S067",
+      "importance": 0.00552
+    },
+    {
+      "feature_id": "S166",
+      "importance": 0.005519
+    },
+    {
+      "feature_id": "S348",
+      "importance": 0.005473
+    },
+    {
+      "feature_id": "S016",
+      "importance": 0.005458
+    },
+    {
+      "feature_id": "S475",
+      "importance": 0.005437
+    }
+  ],
+  "random_forest_top20_importance_share": 0.1443,
+  "anova20_ids": [
+    "S021",
+    "S028",
+    "S059",
+    "S079",
+    "S103",
+    "S129",
+    "S163",
+    "S164",
+    "S165",
+    "S295",
+    "S298",
+    "S299",
+    "S300",
+    "S348",
+    "S430",
+    "S431",
+    "S434",
+    "S435",
+    "S436",
+    "S510"
+  ],
+  "anova40_ids": [
+    "S000",
+    "S021",
+    "S022",
+    "S026",
+    "S028",
+    "S033",
+    "S059",
+    "S064",
+    "S065",
+    "S079",
+    "S103",
+    "S114",
+    "S122",
+    "S125",
+    "S129",
+    "S159",
+    "S160",
+    "S163",
+    "S164",
+    "S165",
+    "S166",
+    "S210",
+    "S247",
+    "S249",
+    "S294",
+    "S295",
+    "S298",
+    "S299",
+    "S300",
+    "S337",
+    "S348",
+    "S387",
+    "S430",
+    "S431",
+    "S434",
+    "S435",
+    "S436",
+    "S437",
+    "S510",
+    "S519"
+  ],
+  "anova20_within_anova40": 20,
+  "anova20_shared_with_retained": 20,
+  "rf_top20_overlap_with_anova20": 2,
+  "pca95": {
+    "components": 159,
+    "explained_variance_sum": 0.95008,
+    "input_features": 444
+  },
+  "missing_value_handling": {
+    "train_rows": 1254,
+    "test_rows": 313,
+    "train_cells_after_column_filter": 709764,
+    "test_cells_after_column_filter": 177158,
+    "train_imputed_cells": 11031,
+    "test_imputed_cells": 3828,
+    "train_imputed_pct": 1.554,
+    "test_imputed_pct": 2.161,
+    "test_rows_with_missing": 308,
+    "imputation_source": "training-fold medians stored inside the persisted pipeline"
+  }
+}

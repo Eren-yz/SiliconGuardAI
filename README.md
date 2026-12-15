@@ -3,10 +3,13 @@
 Lightweight, CPU-only yield-excursion (pass/fail) prediction on the UCI **SECOM**
 semiconductor dataset, built as a data-mining course project and portfolio piece.
 
-**Stage 1 status: complete.** This stage covers provenance, audit, a frozen
-chronological split, leakage-safe preprocessing, and model selection by
-cross-validation. The held-out test partition is **not** evaluated or tuned on in
-Stage 1.
+**Stage 1 status: complete.** It covers provenance, audit, a frozen chronological
+split, leakage-safe preprocessing, and model selection by cross-validation.
+
+**Stage 2A status: complete.** The frozen pipelines were evaluated once on the
+313-record chronological held-out partition (17 failures) with the default 0.5
+threshold. No model was retrained, no threshold was tuned, and the split is
+unchanged. Full report: [`reports/stage2a_report.md`](reports/stage2a_report.md).
 
 ## Dataset and provenance
 
@@ -36,14 +39,17 @@ units, or process descriptions, so none are invented or inferred.
 data/raw/                  immutable source files + provenance metadata
 data/processed/split.csv   frozen train/test assignment
 scripts/run_stage1.py      end-to-end Stage 1 pipeline
+scripts/run_stage2a.py     frozen held-out evaluation and feature analysis
+reports/                   Stage 2A English report
 src/silicon_guard/         config, dataset, audit, splitting, preprocessing,
-                           modeling, figures
+                           modeling, evaluation, figures
 artifacts/
   cv/                      model and variant comparison tables (+ per-fold scores)
-  figures/                 missingness, class balance, comparisons, distributions
-  metadata/                provenance, audit, split, feature schema, checksums
+  evaluation/              held-out metrics, risk budgets, bootstrap, predictions
+  figures/                 missingness, class balance, comparisons, Stage 2A plots
+  metadata/                provenance, audit, split, freeze, checksums
   models/                  selected pipeline and the four LR preprocessing variants
-tests/                     dataset, split, preprocessing, modeling tests
+tests/                     dataset, split, preprocessing, modeling, Stage 2A tests
 ```
 
 ## Environment
@@ -53,10 +59,18 @@ scikit-learn 1.10.0, matplotlib 3.11.2, seaborn 0.13.2, pytest 9.2.0).
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# If pip is behind a TLS-intercepting proxy, add:
-#   --trusted-host pypi.org --trusted-host files.pythonhosted.org
+# Preferred: uv resolves certificates through the operating-system store.
+uv pip install --python .venv\Scripts\python.exe --system-certs -r requirements.txt
+# pip alternative (Truststore, OS certificate store, verification stays enabled):
+.\.venv\Scripts\python.exe -m pip install --use-feature=truststore -r requirements.txt
 ```
+
+Never disable TLS verification and never use `--trusted-host`. On a network with a
+private TLS-terminating proxy, install the corporate CA in the operating-system
+store; both commands above then work unchanged. Verified here:
+`pip download --use-feature=truststore six==1.16.0` succeeded over HTTPS and
+`uv pip install --system-certs --dry-run -r requirements.txt` reported
+`Checked 8 packages / Would make no changes`.
 
 ## Audit findings
 
@@ -157,17 +171,41 @@ the full-feature model keeps the best thresholded precision and MCC.
 | `artifacts/metadata/checksums.json` | SHA-256 of every artifact |
 | `artifacts/cv/*.csv` | model/variant comparison and per-fold scores |
 | `artifacts/figures/*.png` | missingness, class balance, comparison, distributions |
+| `artifacts/evaluation/` | held-out metrics, CV comparison, risk budgets, bootstrap intervals, predictions, feature analysis |
+| `reports/stage2a_report.md` | Stage 2A English report |
 
 ## Reproduce and verify
 
 ```powershell
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe scripts\run_stage1.py   # ~2 minutes, CPU only
-.\.venv\Scripts\python.exe -m pytest               # 37 tests
+.\.venv\Scripts\python.exe scripts\run_stage2a.py  # ~1.6 minutes (bootstrap)
+.\.venv\Scripts\python.exe -m pytest               # 52 tests
 ```
 
 Two consecutive runs produced identical metric values; only the `fit_seconds`
 timing column changes.
+
+## Stage 2A: held-out results (313 records, 17 failures)
+
+Threshold fixed at 0.5 before evaluation; failure scores are uncalibrated rankings,
+not verified probabilities.
+
+| Model | Inputs | Accuracy | Balanced acc. | Fail prec. | Fail rec. | ROC-AUC | AP | MCC |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Random Forest | 444 | 0.946 | 0.500 | 0.000 | 0.000 | 0.609 | 0.091 | 0.000 |
+| Logistic Regression full | 444 | 0.946 | 0.555 | 0.500 | 0.118 | 0.766 | 0.212 | 0.224 |
+| Logistic Regression ANOVA-20 | 20 | 0.949 | 0.529 | 1.000 | 0.059 | 0.779 | 0.332 | 0.236 |
+| Logistic Regression ANOVA-40 | 40 | 0.949 | 0.529 | 1.000 | 0.059 | 0.640 | 0.204 | 0.236 |
+| Logistic Regression PCA-95 | 159 | 0.946 | 0.555 | 0.500 | 0.118 | 0.730 | 0.194 | 0.224 |
+| Majority baseline | 0 | 0.946 | 0.500 | 0.000 | 0.000 | 0.500 | 0.054 | 0.000 |
+
+Random Forest inspection budgets: 16 records capture 1 of 17 failures (lift 1.15x),
+31 capture 2 (1.19x), 63 capture 6 (1.75x) and 94 capture 7 (1.37x). Its held-out AP
+(0.091) is far below the CV estimate (0.224) and the bootstrap interval
+[0.045, 0.223] includes the 0.054 prevalence, so chance-level ranking cannot be
+excluded. Stage 1 CV and the chronological held-out estimate answer different
+questions; with 17 failures the honest reading is "weak, uncertain signal".
 
 ## Limitations and non-claims
 
@@ -175,7 +213,8 @@ timing column changes.
 - Random CV inside the training partition is not a temporal validation result.
 - Anonymous features: no physical sensor meaning, units, or causal claims.
 - No neural networks, SMOTE, synthetic data, or external datasets.
-- The test partition remains untouched until Stage 2.
+- The held-out partition was evaluated once in Stage 2A; it must not be reused for
+  model or threshold tuning.
 
 ## Data attribution
 

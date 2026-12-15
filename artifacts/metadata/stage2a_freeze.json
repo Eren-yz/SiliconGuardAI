@@ -1,0 +1,92 @@
+{
+  "stage": "2A",
+  "frozen_before_heldout_evaluation": true,
+  "held_out_partition": "test",
+  "decision_threshold": 0.5,
+  "threshold_policy": "default 0.5 kept for every model; not tuned on held-out data",
+  "retraining": "none - persisted Stage 1 pipelines are loaded and used as fitted",
+  "metrics": [
+    "accuracy",
+    "balanced_accuracy",
+    "failure_precision",
+    "failure_recall",
+    "failure_f1",
+    "roc_auc",
+    "average_precision",
+    "mcc"
+  ],
+  "inspection_budgets": [
+    0.05,
+    0.1,
+    0.2,
+    0.3
+  ],
+  "bootstrap": {
+    "rounds": 2000,
+    "seed": 42
+  },
+  "persisted_pipelines": {
+    "random_forest": {
+      "artifact": "artifacts/models/best_model.joblib",
+      "sha256": "2b67cbc59f5387edf15a966b2b1f11b6a5125cc4d9b65c5bb0eeb5ff50b3263c",
+      "variant": "full"
+    },
+    "logistic_regression_full": {
+      "artifact": "artifacts/models/lr_full.joblib",
+      "sha256": "4a7b98f8f96994dbbd67d6f5f2c5eff018c6bb5df7927fe739d53ad1ad7bb116",
+      "variant": "full"
+    },
+    "logistic_regression_select20": {
+      "artifact": "artifacts/models/lr_select20.joblib",
+      "sha256": "560761c1dbcc7b91749c70adb3acc1b2914f21e4c2c6eeffd535939e94ac0051",
+      "variant": "select20"
+    },
+    "logistic_regression_select40": {
+      "artifact": "artifacts/models/lr_select40.joblib",
+      "sha256": "e9cb29eeefc165c6c6bb880d26295ed03459cd604f62c6cdee0ae826fa6a1b69",
+      "variant": "select40"
+    },
+    "logistic_regression_pca95": {
+      "artifact": "artifacts/models/lr_pca95.joblib",
+      "sha256": "bf73077e01a092701d48870cd03731f81a07bcfb3407c7a4958fec85be9022f4",
+      "variant": "pca95"
+    }
+  },
+  "majority_baseline": "DummyClassifier(strategy='most_frequent') fitted on training labels",
+  "stage1_models_not_persisted": [
+    "decision_tree",
+    "knn",
+    "dummy_prior (Stage 1 majority/prior baseline)"
+  ],
+  "frozen_inputs": {
+    "split": {
+      "path": "data/processed/split.csv",
+      "sha256": "f0c665b2bcca3ac09d09595b53e22b1567a601aa4fdf84607b948f5e39ae914c"
+    },
+    "raw_files": [
+      {
+        "path": "data/raw/secom.data",
+        "sha256": "20f0e7ee434f7dcbae0eea9ffff009a2b57f42d6b0dc9a5bd4f00782c0a3374c"
+      },
+      {
+        "path": "data/raw/secom_labels.data",
+        "sha256": "126884cf453705c9e61a903fe906f0665a3b45ce3639e621edc5c93c89627e03"
+      },
+      {
+        "path": "data/raw/secom.names",
+        "sha256": "6d91b0b46cdee03064ee3e3112f937c1b3f7fcd9933575794ec07974e6f1ea59"
+      }
+    ]
+  },
+  "package_versions": {
+    "python": "3.12.2",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
+    "scikit-learn": "1.10.0"
+  },
+  "notes": [
+    "Failure scores are uncalibrated; they are not verified failure probabilities.",
+    "Held-out labels are not present in this manifest."
+  ],
+  "frozen_utc": "2026-12-15T08:55:40.930039+00:00"
+}

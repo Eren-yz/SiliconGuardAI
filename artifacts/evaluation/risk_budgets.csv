@@ -1,0 +1,5 @@
+budget,budget_pct,records_inspected,failures_inspected,failures_remaining,failure_coverage,precision_inspected,expected_failures_if_random,lift,held_out_failure_rate
+0.05,5,16,1,16,0.0588,0.0625,0.869,1.151,0.0543
+0.1,10,31,2,15,0.1176,0.0645,1.684,1.188,0.0543
+0.2,20,63,6,11,0.3529,0.0952,3.422,1.754,0.0543
+0.3,30,94,7,10,0.4118,0.0745,5.105,1.371,0.0543

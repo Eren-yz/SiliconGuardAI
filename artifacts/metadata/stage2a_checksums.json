@@ -1,0 +1,18 @@
+{
+  "artifacts/evaluation/bootstrap_intervals.csv": "499c493144313cc785cf3ffa6e9cb4f376481629114359c255a02af398ec7725",
+  "artifacts/evaluation/capture_curve.csv": "286c67e200e28186e0cb55023acc74ef0d381fc6a98db4beb2bbabe8c5724104",
+  "artifacts/evaluation/cv_vs_heldout.csv": "cd02403ead48dbea6c824f4fc20ee0a556bd1b5f692df138f3f82e7ed79816ff",
+  "artifacts/evaluation/feature_analysis.json": "e6b24fa6aee11a78351894e2008e4cffc532266c100cfd7dd44f4e39f75adfca",
+  "artifacts/evaluation/heldout_metrics.csv": "93dea1d195824224732bdc878323128259bdd4b0467c328e10b77e5e601ee804",
+  "artifacts/evaluation/heldout_predictions.csv": "673189dad63a059063b944bb42b74c8b11748a0870eb69fdd4c35729a56ec435",
+  "artifacts/evaluation/heldout_variant_comparison.csv": "7b6e5fc4391d2373b03752bf9008bfa2632ef2123abd0b2ee9fa43e60a2a4d00",
+  "artifacts/evaluation/risk_budgets.csv": "6014c408233fd448501c3452ac03118990671b84aa817ee8ef456fd1a5469866",
+  "artifacts/figures/stage2a_confusion.png": "95ba7de343ebde32da5299d6d3594a5c6d1a839d8ab9b8ada4e0834cd66e06fc",
+  "artifacts/figures/stage2a_cv_vs_test.png": "92cdfd8bc26d25d4819e9e265930fa1212840961958ceac3e137480671755e8e",
+  "artifacts/figures/stage2a_pr_roc.png": "0ca2d851651044d281acc7fcd0daa5cf7cdd8069b7674faa73dc72bbff96def7",
+  "artifacts/figures/stage2a_rf_importance.png": "d44f98205388d457d3ca89f4150979b39f886fb11fa32025cfd4b15d4d595ca0",
+  "artifacts/figures/stage2a_risk_budget.png": "55a406ae1ede4fcd6adb7c568548b7d414e8a750a4e9a49b620bb1b48dfdeca8",
+  "artifacts/metadata/stage2a_freeze.json": "69e7b0132831e5e6bb6ba503660511e876ad21d2a0c2fbc596c16c45260e1fc7",
+  "artifacts/metadata/stage2a_summary.json": "df9402226de72e816d92138f043336b427e2aa6933a572040e7231da38aeca98",
+  "reports/stage2a_report.md": "262cb56a4382eddd4873b35e205e434d3bcc453ed53be11b1813b5797087920a"
+}
