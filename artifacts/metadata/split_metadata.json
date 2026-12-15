@@ -1,0 +1,38 @@
+{
+  "rule": "chronological by timestamp group (identical timestamps never split)",
+  "test_size_requested": 0.2,
+  "train_rows": 1254,
+  "test_rows": 313,
+  "total_rows": 1567,
+  "test_fraction_actual": 0.1997,
+  "train_timestamp_groups": 1231,
+  "test_timestamp_groups": 303,
+  "train_time_range": [
+    "2008-07-19T11:55:00",
+    "2008-10-02T20:54:00"
+  ],
+  "test_time_range": [
+    "2008-10-02T21:32:00",
+    "2008-10-17T06:07:00"
+  ],
+  "boundary_gap_seconds": 2280.0,
+  "timestamp_overlap_rows": 0,
+  "max_train_timestamp_lt_min_test_timestamp": true,
+  "train_class_balance": {
+    "pass_-1": 1167,
+    "fail_+1": 87,
+    "fail_pct": 6.938,
+    "imbalance_ratio_pass_to_fail": 13.414
+  },
+  "test_class_balance": {
+    "pass_-1": 296,
+    "fail_+1": 17,
+    "fail_pct": 5.431,
+    "imbalance_ratio_pass_to_fail": 17.412
+  },
+  "duplicate_leakage": {
+    "test_rows_duplicating_train_rows": 0,
+    "duplicate_groups_spanning_partitions": 0,
+    "action": "reported only; split is frozen and the test partition is not used in Stage 1"
+  }
+}

@@ -1,0 +1,5 @@
+model,variant,params,cv_folds,fit_seconds,mean_accuracy,std_accuracy,mean_balanced_accuracy,std_balanced_accuracy,mean_failure_precision,std_failure_precision,mean_failure_recall,std_failure_recall,mean_failure_f1,std_failure_f1,mean_roc_auc,std_roc_auc,mean_average_precision,std_average_precision,mean_mcc,std_mcc
+logistic_regression,select20,"{""alpha"": 10.0, ""class_weight"": null}",5,1.083,0.9226,0.0042,0.4957,0.003,0.0,0.0,0.0,0.0,0.0,0.0,0.6824,0.0411,0.1555,0.0411,-0.0212,0.012
+logistic_regression,select40,"{""alpha"": 10.0, ""class_weight"": null}",5,1.121,0.9211,0.0039,0.4949,0.0029,0.0,0.0,0.0,0.0,0.0,0.0,0.6691,0.0491,0.142,0.0338,-0.0237,0.0122
+logistic_regression,full,"{""alpha"": 10.0, ""class_weight"": null}",5,0.98,0.9059,0.0073,0.54,0.0141,0.1956,0.0124,0.115,0.0373,0.1416,0.0325,0.6209,0.0173,0.1343,0.021,0.1013,0.0221
+logistic_regression,pca95,"{""alpha"": 10.0, ""class_weight"": null}",5,2.441,0.9091,0.0091,0.5151,0.005,0.1471,0.0382,0.0575,0.0016,0.0813,0.0071,0.5941,0.0572,0.1152,0.0272,0.0488,0.0199

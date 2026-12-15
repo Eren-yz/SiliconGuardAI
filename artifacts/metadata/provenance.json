@@ -1,0 +1,60 @@
+{
+  "dataset": "SECOM",
+  "uci_id": 179,
+  "page_url": "https://archive.ics.uci.edu/dataset/179/secom",
+  "download_url": "https://archive.ics.uci.edu/static/public/179/secom.zip",
+  "doi": "10.24432/C54305",
+  "license": "CC BY 4.0",
+  "citation": "McCann, M. & Johnston, A. (2008). SECOM [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C54305",
+  "documented": {
+    "instances": 1567,
+    "features": 591,
+    "label_encoding": {
+      "-1": "pass",
+      "+1": "fail"
+    }
+  },
+  "verified": {
+    "instances": 1567,
+    "features": 590,
+    "feature_count_matches_documentation": false,
+    "label_values": [
+      -1,
+      1
+    ],
+    "label_counts": {
+      "pass_-1": 1463,
+      "fail_+1": 104
+    },
+    "timestamp_min": "2008-07-19T11:55:00",
+    "timestamp_max": "2008-10-17T06:07:00"
+  },
+  "raw_files": [
+    {
+      "path": "data/raw/secom.data",
+      "size_bytes": 5389983,
+      "sha256": "20f0e7ee434f7dcbae0eea9ffff009a2b57f42d6b0dc9a5bd4f00782c0a3374c"
+    },
+    {
+      "path": "data/raw/secom_labels.data",
+      "size_bytes": 40638,
+      "sha256": "126884cf453705c9e61a903fe906f0665a3b45ce3639e621edc5c93c89627e03"
+    },
+    {
+      "path": "data/raw/secom.names",
+      "size_bytes": 4223,
+      "sha256": "6d91b0b46cdee03064ee3e3112f937c1b3f7fcd9933575794ec07974e6f1ea59"
+    }
+  ],
+  "archive": {
+    "path": "data/raw/secom.zip",
+    "size_bytes": 1964989,
+    "sha256": "eea568baf3c2229096d7d294cf0b096b5502bd96d92c0b80a65b84714059be8e"
+  },
+  "retrieved_utc": "2026-12-15T07:40:00.821275+00:00",
+  "provenance_written_utc": "2026-12-15T08:06:50.842270+00:00",
+  "notes": [
+    "Raw files are preserved unmodified under data/raw/.",
+    "Feature identifiers S000-S589 are neutral placeholders; no physical sensor identity, unit, or process meaning is claimed."
+  ]
+}

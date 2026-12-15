@@ -1,0 +1,8 @@
+* text=auto
+
+# Preserve raw dataset bytes exactly so recorded SHA-256 digests stay valid.
+data/raw/* -text
+
+*.joblib binary
+*.png binary
+*.zip binary

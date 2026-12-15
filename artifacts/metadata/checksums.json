@@ -1,0 +1,22 @@
+{
+  "artifacts/cv/model_comparison.csv": "ae33118c1a7139bf8c1a608921453f14d29fba4e7181e573a06f612208d72bb8",
+  "artifacts/cv/model_fold_scores.csv": "14c9370f93597d92269a31ff076287605c97e75abf77518c4ff59fc47a6de614",
+  "artifacts/cv/variant_comparison.csv": "8bbd1abc84825d9c2cd62c7e03f3269516614cbdeee8d1a42aa2e992091042a7",
+  "artifacts/cv/variant_fold_scores.csv": "89aab59c7f33efc020fda359789f7dd6f2295eab4a28477dbd556ab509cc7ac4",
+  "artifacts/figures/class_balance.png": "2cf80e82a52b93e0d9af5163cd0b19ea61ca86f8d9def07d1db5d344e8e92f7a",
+  "artifacts/figures/feature_distributions.png": "e8badd0563c2259175bbcc9b85f661b12c55c3ed0211edc40112f6c890bc5d7f",
+  "artifacts/figures/missingness.png": "36735f3a14b53b365f6d8d2a98de63bc72ad869fdf9be5cc00336058c12b2ba7",
+  "artifacts/figures/model_comparison.png": "a2675d76109efeff8929170bc4a9e32fa0a4b25ed9536cf2609b33fa0c2e9d50",
+  "artifacts/figures/variant_comparison.png": "d01595db64042242002075273a7f8946d56e4a5766932217bf069d58483a632a",
+  "artifacts/metadata/audit.json": "a4269f451d546d5d387580c889cfe2f9d28483a177f2f3383464ecdb85125a10",
+  "artifacts/metadata/best_model.json": "36e8fe07957d8f9ae5b377a8b2f9cea5106acecf23151a574f66467b69ca1e07",
+  "artifacts/metadata/feature_schema.json": "6583120a0b2c9dd009cfa55c301bbecc01e6db35ecc10a7330590215166e8182",
+  "artifacts/metadata/provenance.json": "175b035c3ff25adc7dadbb239b0c34b690590452ea67eb64e3915338847f9039",
+  "artifacts/metadata/split_metadata.json": "c888309474876058882b055a6f83e1831c3ce9e313558d404c6b0b6a633c823b",
+  "artifacts/metadata/stage1_summary.json": "b905f28197088ac446b7f1eabd5bf76a6512967bb7118e2385e8b55bd9b08647",
+  "artifacts/models/best_model.joblib": "2b67cbc59f5387edf15a966b2b1f11b6a5125cc4d9b65c5bb0eeb5ff50b3263c",
+  "artifacts/models/lr_full.joblib": "4a7b98f8f96994dbbd67d6f5f2c5eff018c6bb5df7927fe739d53ad1ad7bb116",
+  "artifacts/models/lr_pca95.joblib": "bf73077e01a092701d48870cd03731f81a07bcfb3407c7a4958fec85be9022f4",
+  "artifacts/models/lr_select20.joblib": "560761c1dbcc7b91749c70adb3acc1b2914f21e4c2c6eeffd535939e94ac0051",
+  "artifacts/models/lr_select40.joblib": "e9cb29eeefc165c6c6bb880d26295ed03459cd604f62c6cdee0ae826fa6a1b69"
+}
