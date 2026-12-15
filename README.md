@@ -11,6 +11,14 @@ split, leakage-safe preprocessing, and model selection by cross-validation.
 threshold. No model was retrained, no threshold was tuned, and the split is
 unchanged. Full report: [`reports/stage2a_report.md`](reports/stage2a_report.md).
 
+**Stage 2B status: complete.** A lightweight Streamlit dashboard (dark navy theme,
+cyan accents) reads the frozen artifacts and exposes four pages: Overview, Defect
+Scanner, Feature Intelligence, and Model Analysis. The scanner validates 590-feature
+CSV uploads (`S000`–`S589`), scores them with any of the five SHA-256-verified
+pipelines (Random Forest preselected), and exports ranked inspection results with
+inspection budgets. No model was retrained and no threshold was tuned. Full report:
+[`reports/stage2b_report.md`](reports/stage2b_report.md).
+
 ## Dataset and provenance
 
 | Item | Value |
@@ -40,22 +48,27 @@ data/raw/                  immutable source files + provenance metadata
 data/processed/split.csv   frozen train/test assignment
 scripts/run_stage1.py      end-to-end Stage 1 pipeline
 scripts/run_stage2a.py     frozen held-out evaluation and feature analysis
-reports/                   Stage 2A English report
+scripts/prepare_stage2b.py regenerates the scanner template and example input
+app.py                     Streamlit dashboard entry point (Stage 2B)
+reports/                   Stage 2A and Stage 2B English reports
 src/silicon_guard/         config, dataset, audit, splitting, preprocessing,
-                           modeling, evaluation, figures
+                           modeling, evaluation, figures, dashboard logic, views
 artifacts/
   cv/                      model and variant comparison tables (+ per-fold scores)
   evaluation/              held-out metrics, risk budgets, bootstrap, predictions
   figures/                 missingness, class balance, comparisons, Stage 2A plots
   metadata/                provenance, audit, split, freeze, checksums
   models/                  selected pipeline and the four LR preprocessing variants
-tests/                     dataset, split, preprocessing, modeling, Stage 2A tests
+  screenshots/             Stage 2B real-browser dashboard screenshots
+  templates/               590-feature CSV template and 5-row unlabeled example
+tests/                     dataset, split, preprocessing, modeling, Stage 2A/2B tests
 ```
 
 ## Environment
 
 Python 3.12, pinned in `requirements.txt` (pandas 3.1.2, numpy 2.5.5,
-scikit-learn 1.10.0, matplotlib 3.11.2, seaborn 0.13.2, pytest 9.2.0).
+scikit-learn 1.10.0, matplotlib 3.11.2, seaborn 0.13.2, streamlit 1.68.0,
+pytest 9.2.0).
 
 ```powershell
 py -3.12 -m venv .venv
@@ -172,7 +185,11 @@ the full-feature model keeps the best thresholded precision and MCC.
 | `artifacts/cv/*.csv` | model/variant comparison and per-fold scores |
 | `artifacts/figures/*.png` | missingness, class balance, comparison, distributions |
 | `artifacts/evaluation/` | held-out metrics, CV comparison, risk budgets, bootstrap intervals, predictions, feature analysis |
+| `artifacts/templates/scanner_template.csv` | header-only 590-feature scanner template (`S000`–`S589`) |
+| `artifacts/templates/scanner_example.csv` | 5-row unlabeled example input with natural missing values |
+| `artifacts/screenshots/*.png` | Stage 2B real-browser screenshots |
 | `reports/stage2a_report.md` | Stage 2A English report |
+| `reports/stage2b_report.md` | Stage 2B dashboard report |
 
 ## Reproduce and verify
 
@@ -180,8 +197,28 @@ the full-feature model keeps the best thresholded precision and MCC.
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe scripts\run_stage1.py   # ~2 minutes, CPU only
 .\.venv\Scripts\python.exe scripts\run_stage2a.py  # ~1.6 minutes (bootstrap)
-.\.venv\Scripts\python.exe -m pytest               # 52 tests
+.\.venv\Scripts\python.exe -m pytest               # 77 tests
 ```
+
+## Stage 2B: dashboard
+
+Run the dashboard from the project root:
+
+```powershell
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Pages (sidebar): **Overview** (`/overview`), **Defect Scanner**
+(`/defect-scanner`), **Feature Intelligence** (`/feature-intelligence`), and
+**Model Analysis** (`/model-analysis`). The scanner accepts CSVs with exactly the
+590 columns `S000`–`S589` (downloaded template:
+`artifacts/templates/scanner_template.csv`; example:
+`artifacts/templates/scanner_example.csv`). It scores with any of the five frozen
+pipelines, preselects Random Forest, verifies model SHA-256 checksums against the
+Stage 2A freeze metadata on load, and exports ranked uncalibrated scores and
+inspection-budget flags. Metrics shown in the dashboard are read from the saved
+Stage 1/2A artifacts.
 
 Two consecutive runs produced identical metric values; only the `fit_seconds`
 timing column changes.
