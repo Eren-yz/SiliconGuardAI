@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "silicon-guard-ai"
-version = "0.1.0"
+version = "1.0.0"
 description = "Lightweight semiconductor yield excursion prediction on the UCI SECOM dataset"
 requires-python = ">=3.12"
 

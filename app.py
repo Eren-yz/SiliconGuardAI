@@ -18,7 +18,7 @@ st.set_page_config(
     page_title="SiliconGuard AI · SECOM data mining",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 ui.inject_theme()
 
