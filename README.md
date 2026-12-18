@@ -409,10 +409,7 @@ $env:PYTHONPATH = "src"
 
 - **Dataset:** SECOM is distributed under **CC BY 4.0**. Attribution and citation
   details are in [`docs/attribution.md`](docs/attribution.md).
-- **Original source code:** no license has been granted yet. **MIT is recommended**
-  for the original source code pending approval from the repository owner. No
-  author name or copyright holder is invented; see
-  [`docs/licensing.md`](docs/licensing.md).
+- **Source code:** [MIT License](LICENSE). See [licensing](docs/licensing.md).
 
 ## Release documents
 

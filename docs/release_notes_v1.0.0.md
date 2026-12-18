@@ -92,8 +92,7 @@ screenshot of the removed example-download button were removed.
 ## Licensing
 
 - Dataset: UCI SECOM, CC BY 4.0 (see `docs/attribution.md`).
-- Original code: no license granted yet; MIT recommended pending owner approval
-  (see `docs/licensing.md`).
+- Source code: [MIT License](../LICENSE).
 
 ## Upgrade / publication note
 

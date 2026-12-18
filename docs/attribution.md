@@ -36,4 +36,4 @@ must not imply endorsement by the dataset authors or UCI.
 ## Original source code
 
 The original source code in this repository is separate from the CC BY 4.0 dataset.
-See [`licensing.md`](licensing.md) for its pending license recommendation.
+The [MIT License](../LICENSE) applies to the original source code.
