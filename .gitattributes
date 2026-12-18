@@ -6,3 +6,11 @@ data/raw/* -text
 *.joblib binary
 *.png binary
 *.zip binary
+
+# Match frozen SHA-256 digests on all platforms.
+artifacts/cv/*.csv text eol=crlf
+artifacts/evaluation/*.csv text eol=crlf
+artifacts/evaluation/*.json text eol=crlf
+artifacts/metadata/*.json text eol=crlf
+data/processed/split.csv text eol=crlf
+reports/stage2a_report.md text eol=crlf
