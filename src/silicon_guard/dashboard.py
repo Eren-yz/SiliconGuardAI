@@ -20,11 +20,15 @@ import numpy as np
 import pandas as pd
 
 from . import config, dataset, evaluation
+from .artifact_security import (
+    ModelIntegrityError,
+    resolve_model_artifact,
+    verify_model_checksum,
+)
 
 EVAL_DIR = config.ARTIFACT_DIR / "evaluation"
 TEMPLATE_DIR = config.ARTIFACT_DIR / "templates"
 TEMPLATE_FILENAME = "scanner_template.csv"
-EXAMPLE_FILENAME = "scanner_example.csv"
 THRESHOLD = evaluation.THRESHOLD
 DEFAULT_MODEL = "random_forest"
 MAX_CELL_ERRORS = 10
@@ -67,7 +71,8 @@ MODEL_CATALOG: dict[str, dict] = {
 
 MISSING_TOKENS = frozenset({"", "NA", "NAN", "N/A", "NULL", "NONE"})
 BOOLEAN_TOKENS = frozenset({"TRUE", "FALSE", "T", "F", "YES", "NO"})
-CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
+CSV_CONTROL_PREFIXES = "\t\r\n\x0b\x0c"
 EXPORT_COLUMNS = (
     "input_row",
     "risk_rank",
@@ -90,10 +95,6 @@ class UploadValidationError(ValueError):
     def __init__(self, errors: list[str]) -> None:
         self.errors = [str(message) for message in errors]
         super().__init__("; ".join(self.errors))
-
-
-class ModelIntegrityError(RuntimeError):
-    """Raised when a persisted artifact fails SHA-256 verification."""
 
 
 @dataclass
@@ -162,10 +163,12 @@ def verify_model_artifact(model_key: str) -> tuple[Path, str]:
     record = freeze["persisted_pipelines"].get(model_key)
     if record is None:
         raise ModelIntegrityError(f"Model {model_key} is not in the frozen manifest")
-    if not record.get("sha256"):
-        raise ModelIntegrityError(f"Model {model_key} has no mandatory SHA-256 entry")
-    path = config.PROJECT_ROOT / record["artifact"]
-    actual = verify_sha256(path, record["sha256"], record["artifact"])
+    artifact = record.get("artifact")
+    if not artifact:
+        raise ModelIntegrityError(f"Model {model_key} has no mandatory artifact record")
+    path = resolve_model_artifact(artifact)
+    checksums = read_json(config.META_DIR / "checksums.json")
+    actual = verify_model_checksum(path, record.get("sha256"), artifact, checksums)
 
     variant = MODEL_CATALOG[model_key]["variant"]
     schema_record = (
@@ -173,20 +176,11 @@ def verify_model_artifact(model_key: str) -> tuple[Path, str]:
     )
     if schema_record.get("sha256") != actual:
         raise ModelIntegrityError(
-            f"Schema metadata SHA-256 mismatch for {record['artifact']}"
+            f"Schema metadata SHA-256 mismatch for {artifact}"
         )
-    if schema_record.get("pipeline_artifact") != record["artifact"]:
+    if schema_record.get("pipeline_artifact") != artifact:
         raise ModelIntegrityError(
-            f"Schema artifact path mismatch for {record['artifact']}"
-        )
-    checksums = read_json(config.META_DIR / "checksums.json")
-    if record["artifact"] not in checksums:
-        raise ModelIntegrityError(
-            f"Missing mandatory checksum registry entry for {record['artifact']}"
-        )
-    if checksums[record["artifact"]] != actual:
-        raise ModelIntegrityError(
-            f"Checksum registry mismatch for {record['artifact']}"
+            f"Schema artifact path mismatch for {artifact}"
         )
     return path, actual
 
@@ -252,10 +246,13 @@ def _read_csv_text(text: str, errors: list[str]) -> pd.DataFrame | None:
 def _raw_header_columns(text: str) -> list[str] | None:
     """Read the raw CSV header before pandas can rename duplicate columns."""
     try:
-        header = next(csv.reader(io.StringIO(text)))
-    except (StopIteration, csv.Error):
+        reader = csv.reader(io.StringIO(text))
+        for row in reader:
+            if any(str(column).strip() for column in row):
+                return [str(column).strip() for column in row]
+    except csv.Error:
         return None
-    return [str(column).strip() for column in header]
+    return None
 
 
 def validate_upload_csv(
@@ -282,6 +279,17 @@ def validate_upload_csv(
 
     raw_header = _raw_header_columns(text)
     if raw_header is not None:
+        empty_positions = [
+            str(index + 1) for index, column in enumerate(raw_header) if not column
+        ]
+        if empty_positions:
+            raise UploadValidationError(
+                [
+                    "CSV header contains empty column name(s) at position(s): "
+                    + _preview(empty_positions)
+                    + ". Fill or remove blank header cells before upload."
+                ]
+            )
         duplicate_header = sorted(
             {column for column in raw_header if raw_header.count(column) > 1}
         )
@@ -470,7 +478,9 @@ def canonical_feature_frame(frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("Feature columns must match the 590-column schema S000-S589 in order")
     boolean_columns = [
         str(column)
-        for column in frame.select_dtypes(include=["bool", "boolean"]).columns
+        for column in frame.columns
+        if pd.api.types.is_bool_dtype(frame[column].dtype)
+        or frame[column].map(lambda value: isinstance(value, (bool, np.bool_))).any()
     ]
     if boolean_columns:
         raise ValueError(
@@ -532,7 +542,9 @@ def build_results(
 def _sanitize_csv_cell(value):
     """Prevent spreadsheet formula injection in exported text cells."""
     if isinstance(value, str):
-        candidate = value.lstrip(" \t\r")
+        if value and (value[0] in CSV_CONTROL_PREFIXES or ord(value[0]) < 32):
+            return "'" + value
+        candidate = value.lstrip(" \t\r\n\x0b\x0c")
         if candidate.startswith(CSV_FORMULA_PREFIXES):
             return "'" + value
     return value
@@ -544,7 +556,11 @@ def results_to_csv(results: pd.DataFrame) -> bytes:
     export["failure_score_uncalibrated"] = export["failure_score_uncalibrated"].round(6)
     for column in export.select_dtypes(include=["object", "string"]).columns:
         export[column] = export[column].map(_sanitize_csv_cell)
-    return export.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    return export.to_csv(
+        index=False,
+        lineterminator="\n",
+        quoting=csv.QUOTE_ALL,
+    ).encode("utf-8")
 
 
 def model_label(value: int) -> str:
@@ -557,24 +573,9 @@ def template_csv_bytes(feature_columns: list[str] | None = None) -> bytes:
     return (",".join(columns) + "\n").encode("utf-8")
 
 
-@lru_cache(maxsize=2)
-def _example_csv_text(n_rows: int) -> str:
-    features = dataset.load_raw_features().head(n_rows)
-    buffer = io.StringIO()
-    features.to_csv(buffer, index=False, na_rep="")
-    return buffer.getvalue()
-
-
-def example_csv_bytes(n_rows: int = 5) -> bytes:
-    """Illustrative demo input: first training-period rows, not an evaluation."""
-    return _example_csv_text(n_rows).encode("utf-8")
-
-
 def write_templates(directory: Path = TEMPLATE_DIR) -> dict[str, Path]:
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     template_path = directory / TEMPLATE_FILENAME
-    example_path = directory / EXAMPLE_FILENAME
     template_path.write_bytes(template_csv_bytes())
-    example_path.write_bytes(example_csv_bytes())
-    return {"template": template_path, "example": example_path}
+    return {"template": template_path}

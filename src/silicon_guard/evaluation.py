@@ -27,6 +27,7 @@ from sklearn.metrics import (
 )
 
 from . import config
+from .artifact_security import ModelIntegrityError, load_verified_pipeline
 
 THRESHOLD = 0.5
 INSPECTION_BUDGETS = (0.05, 0.10, 0.20, 0.30)
@@ -293,16 +294,31 @@ def capture_curve(y_true: np.ndarray, scores: np.ndarray) -> pd.DataFrame:
 
 
 def load_frozen_pipelines(model_dir: Path) -> dict:
-    """Load persisted pipelines and their checksums (no refitting)."""
-    import joblib
-
+    """Load persisted pipelines after frozen-record and checksum verification."""
+    freeze = json.loads((config.META_DIR / "stage2a_freeze.json").read_text(encoding="utf-8"))
+    checksums = json.loads((config.META_DIR / "checksums.json").read_text(encoding="utf-8"))
     pipelines = {}
     for name, filename, variant in PERSISTED_PIPELINES:
-        path = model_dir / filename
+        record = freeze["persisted_pipelines"].get(name)
+        if record is None:
+            raise ModelIntegrityError(f"Missing frozen artifact record for {name}")
+        artifact = record.get("artifact")
+        if not artifact or Path(artifact).name != filename:
+            raise ModelIntegrityError(
+                f"Frozen artifact path for {name} does not match expected filename {filename}"
+            )
+        if record.get("variant") != variant:
+            raise ModelIntegrityError(f"Frozen variant mismatch for {name}")
+        pipeline = load_verified_pipeline(
+            artifact,
+            record.get("sha256"),
+            checksums,
+            model_dir=model_dir,
+        )
         pipelines[name] = {
-            "pipeline": joblib.load(path),
-            "artifact": str(path.relative_to(config.PROJECT_ROOT)).replace("\\", "/"),
-            "sha256": sha256_file(path),
+            "pipeline": pipeline,
+            "artifact": artifact,
+            "sha256": record["sha256"],
             "variant": variant,
         }
     return pipelines

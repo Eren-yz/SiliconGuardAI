@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import zipfile
 
 import pandas as pd
@@ -79,27 +81,49 @@ def test_safe_extract_zip_extracts_only_expected_members(tmp_path):
     with zipfile.ZipFile(archive, "w") as handle:
         for name in config.RAW_ARCHIVE_MEMBERS:
             handle.writestr(name, f"content-{name}")
-        handle.writestr("ignored.txt", "ignored")
     target = tmp_path / "raw"
     extracted = dataset.safe_extract_zip(archive, target, config.RAW_ARCHIVE_MEMBERS)
     assert [path.name for path in extracted] == list(config.RAW_ARCHIVE_MEMBERS)
     for name in config.RAW_ARCHIVE_MEMBERS:
         assert (target / name).read_text(encoding="utf-8") == f"content-{name}"
+
+
+def test_safe_extract_zip_rejects_unexpected_members(tmp_path):
+    archive = tmp_path / "unexpected.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for name in config.RAW_ARCHIVE_MEMBERS:
+            handle.writestr(name, "content")
+        handle.writestr("ignored.txt", "extra")
+    target = tmp_path / "raw"
+    with pytest.raises(ValueError, match="unexpected or unsafe members"):
+        dataset.safe_extract_zip(archive, target, config.RAW_ARCHIVE_MEMBERS)
     assert not (target / "ignored.txt").exists()
 
 
-def test_safe_extract_zip_rejects_traversal_and_missing_members(tmp_path):
-    traversal = tmp_path / "traversal.zip"
-    with zipfile.ZipFile(traversal, "w") as handle:
-        handle.writestr("../escape.txt", "bad")
+@pytest.mark.parametrize(
+    "member",
+    [
+        "../escape.txt",
+        "..\\escape.txt",
+        "/absolute.txt",
+        "C:drive-relative.txt",
+        "C:/drive-absolute.txt",
+        "\\\\server\\share\\evil.txt",
+    ],
+)
+def test_safe_extract_zip_rejects_unsafe_path_styles(tmp_path, member):
+    archive = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
         for name in config.RAW_ARCHIVE_MEMBERS:
             handle.writestr(name, "content")
-    with pytest.raises(ValueError, match="Unsafe archive member path"):
-        dataset.safe_extract_zip(
-            traversal, tmp_path / "out", config.RAW_ARCHIVE_MEMBERS
-        )
+        handle.writestr(member, "bad")
+    target = tmp_path / "raw"
+    with pytest.raises(ValueError, match="unexpected or unsafe members"):
+        dataset.safe_extract_zip(archive, target, config.RAW_ARCHIVE_MEMBERS)
     assert not (tmp_path / "escape.txt").exists()
 
+
+def test_safe_extract_zip_rejects_missing_members(tmp_path):
     incomplete = tmp_path / "incomplete.zip"
     with zipfile.ZipFile(incomplete, "w") as handle:
         handle.writestr("secom.data", "content")
@@ -107,3 +131,58 @@ def test_safe_extract_zip_rejects_traversal_and_missing_members(tmp_path):
         dataset.safe_extract_zip(
             incomplete, tmp_path / "out2", config.RAW_ARCHIVE_MEMBERS
         )
+
+
+def test_download_verifies_temp_before_replacing_existing_archive(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    archive = raw_dir / "secom.zip"
+    archive.write_bytes(b"old trusted archive")
+    monkeypatch.setattr(config, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(config, "RAW_ZIP_FILE", archive)
+    monkeypatch.setattr(config, "RAW_ZIP_SHA256", "a" * 64)
+    monkeypatch.setattr(
+        dataset.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: io.BytesIO(b"unverified download"),
+    )
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        dataset.download_raw(force=True)
+    assert archive.read_bytes() == b"old trusted archive"
+    assert not (raw_dir / "secom.zip.download").exists()
+
+    replacement = b"verified replacement archive"
+    monkeypatch.setattr(
+        config, "RAW_ZIP_SHA256", hashlib.sha256(replacement).hexdigest()
+    )
+    monkeypatch.setattr(
+        dataset.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: io.BytesIO(replacement),
+    )
+    assert dataset.download_raw(force=True) == archive
+    assert archive.read_bytes() == replacement
+    assert not (raw_dir / "secom.zip.download").exists()
+
+
+def test_ensure_raw_files_verifies_existing_raw_files(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    contents = {
+        name: f"verified-{name}".encode("utf-8") for name in config.RAW_ARCHIVE_MEMBERS
+    }
+    for name, payload in contents.items():
+        (raw_dir / name).write_bytes(payload)
+    monkeypatch.setattr(config, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(
+        config,
+        "RAW_FILE_SHA256",
+        {name: hashlib.sha256(payload).hexdigest() for name, payload in contents.items()},
+    )
+    assert dataset.verify_raw_files() is True
+    dataset.ensure_raw_files()
+    (raw_dir / "secom.data").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="Raw file checksum mismatch"):
+        dataset.ensure_raw_files()
+    with pytest.raises(ValueError, match="Raw file checksum mismatch"):
+        dataset.load_dataset()

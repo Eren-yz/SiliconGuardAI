@@ -52,8 +52,8 @@ Stage 2B / v1.0.0 dashboard (app.py, Streamlit)
   scanner templates, and browser screenshots.
 - `scripts/` - reproducible Stage 1, Stage 2A, template preparation, and release
   verification entry points.
-- `tests/` - 96 tests covering data, split, preprocessing, modelling, audit,
-  Stage 2A/2B, artifact integrity, and dashboard interaction/rendering.
+- `tests/` - 124 tests covering data, split, preprocessing, modelling, audit,
+  artifact security, Stage 2A/2B, and dashboard interaction/rendering.
 
 ## Installation
 
@@ -100,25 +100,28 @@ The sidebar opens four pages:
 Scanner inputs and downloads:
 
 - Header-only template (exactly columns `S000`-`S589`):
-  `artifacts/templates/scanner_template.csv`.
-- Five-row **illustrative** example with natural missing values from the first
-  five training-period rows: `artifacts/templates/scanner_example.csv`. It is a
-  demo of upload/scoring mechanics only, **not a performance evaluation**, and
-  is not held-out or independent test data.
+  `artifacts/templates/scanner_template.csv`. No bundled scored example is
+  provided; the scanner shows an explicit empty state until a user uploads a
+  valid CSV.
 - Accepted uploads: exact 590-feature schema, numeric values converted to
   canonical floats before scoring, and legitimate missing cells. Rejected
-  uploads (never scored): duplicate CSV headers (detected before pandas can
-  rename them), missing/unexpected columns, boolean feature values
-  (`TRUE`/`FALSE`, `yes`/`no`, `T`/`F`), non-numeric values, infinity, empty or
-  header-only files, and entirely missing rows.
+  uploads (never scored): duplicate CSV headers including after leading blank
+  lines (detected before pandas can rename them), empty header names,
+  missing/unexpected columns, boolean feature values (`TRUE`/`FALSE`,
+  `yes`/`no`, `T`/`F`) including Python boolean objects in object columns,
+  non-numeric values, infinity, empty or header-only files, and entirely
+  missing rows.
 - The scanner reports missingness by cell, row, and column, warns when more than 50%
   of a row or column is missing, preselects Random Forest, allows switching among
-  all five frozen pipelines, verifies model SHA-256 checksums (including mandatory
-  freeze and checksum-registry entries) before loading, sanitizes exported CSV
-  text against spreadsheet formula injection, and exports ranked uncalibrated
-  scores, default-threshold labels, and inspection budget flags. It never claims
-  discovery, failure-coverage, or lift rates for unlabeled uploads because their
-  labels are unknown.
+  all five frozen pipelines, resolves model artifact paths inside the trusted
+  `artifacts/models` directory and verifies model SHA-256 checksums (including
+  mandatory freeze and checksum-registry entries) before loading, sanitizes
+  exported CSV text against spreadsheet formula injection (including control
+  characters), and exports ranked uncalibrated scores, default-threshold labels,
+  and inspection budget flags. It never claims discovery, failure-coverage, or
+  lift rates for unlabeled uploads because their labels are unknown. Checksums
+  detect accidental or isolated artifact changes; they do not protect against an
+  attacker who can alter both the model and its trusted manifests.
 
 ## Application screenshots
 
@@ -126,13 +129,9 @@ Scanner inputs and downloads:
 | --- | --- |
 | ![Overview](artifacts/screenshots/stage2b_overview.png) | ![Defect Scanner](artifacts/screenshots/stage2b_scanner.png) |
 
-| Scanner results and budgets | Feature Intelligence |
+| Feature Intelligence | Model Analysis |
 | --- | --- |
-| ![Scanner results](artifacts/screenshots/stage2b_scanner_results.png) | ![Feature Intelligence](artifacts/screenshots/stage2b_features.png) |
-
-| Model Analysis | Smaller viewport (500 x 844) |
-| --- | --- |
-| ![Model Analysis](artifacts/screenshots/stage2b_analysis.png) | ![Smaller viewport](artifacts/screenshots/stage3_small_viewport.png) |
+| ![Feature Intelligence](artifacts/screenshots/stage2b_features.png) | ![Model Analysis](artifacts/screenshots/stage2b_analysis.png) |
 
 The dashboard uses a dark navy theme with cyan accents from `.streamlit/config.toml`
 and `dashboard_ui.py`. At narrow widths the sidebar collapses automatically.
@@ -328,28 +327,28 @@ Full details: [`reports/stage2a_report.md`](reports/stage2a_report.md) and
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe scripts\run_stage1.py      # ~2 min, CPU only
 .\.venv\Scripts\python.exe scripts\run_stage2a.py     # ~1.6 min (bootstrap)
-.\.venv\Scripts\python.exe scripts\verify_release.py  # checksums, ZIP, models, example
-.\.venv\Scripts\python.exe -m pytest                  # 96 tests
+.\.venv\Scripts\python.exe scripts\verify_release.py  # checksums, ZIP, model loading
+.\.venv\Scripts\python.exe -m pytest                  # test suite
 ```
 
 - `scripts/verify_release.py` verifies all 20 Stage 1 manifest entries, all 16
   Stage 2A manifest entries, 9 freeze pins (5 models, split, 3 raw files), the
-  pinned SECOM ZIP digest, the 590-column template schema, loading all five
+  pinned SECOM ZIP digest, the 590-column template schema, and loading all five
   checksum-verified pipelines (with mandatory freeze and checksum-registry
-  entries), and scoring the five-row illustrative example input.
+  entries and restricted artifact paths).
 - Two consecutive Stage 1 pipeline runs produced identical metric values; only the
   `fit_seconds` timing column changes.
 - Release QA previously verified a clean isolated Python 3.12 virtual environment
   with pinned dependencies, secure TLS certificate verification using the
   operating-system trust store, the test suite, dashboard startup, model loading,
-  example CSV inference, CSV downloads, model switching, invalid-upload rejection,
-  and a smaller viewport (500 x 844) using local headless Chrome. The GitHub
-  Actions workflow in `.github/workflows/tests.yml` is provided for CI but has not
-  been run remotely because the repository has not been pushed.
-- Post-audit corrective revision (see `CHANGELOG.md`) fixed verified defects in
-  preprocessing transforms, CSV validation/export, ZIP extraction, artifact
-  checksum enforcement, duplicate-column audit metadata, and evaluation/report
-  interpretation; the current suite has 96 tests.
+  CSV downloads, model switching, invalid-upload rejection, and a smaller viewport
+  (500 x 844) using local headless Chrome. The GitHub Actions workflow in
+  `.github/workflows/tests.yml` is provided for CI but has not been run remotely
+  because the repository has not been pushed.
+- Post-audit corrective revisions (see `CHANGELOG.md`) fixed preprocessing, CSV
+  validation/export, ZIP extraction, artifact checksum enforcement,
+  duplicate-column audit metadata, and evaluation/report interpretation, and
+  removed the misleading bundled scanner demo.
 
 ## Artifacts
 
@@ -365,7 +364,6 @@ $env:PYTHONPATH = "src"
 | `artifacts/cv/*.csv` | model/variant comparison and per-fold scores |
 | `artifacts/evaluation/` | held-out metrics, CV comparison, risk budgets, bootstrap intervals, predictions, feature analysis |
 | `artifacts/templates/scanner_template.csv` | header-only 590-feature scanner template |
-| `artifacts/templates/scanner_example.csv` | 5-row illustrative training-period example (demo only, not evaluation) |
 | `artifacts/screenshots/*.png` | real-browser dashboard screenshots and small-viewport check |
 | `reports/stage2a_report.md`, `reports/stage2b_report.md` | English stage reports |
 

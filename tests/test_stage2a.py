@@ -297,6 +297,13 @@ def test_report_documents_limits_and_corrects_cv_claims():
     assert "not time-aware" in text.lower()
     assert "post-hoc descriptive" in text.lower()
     assert "tie" in text.lower()
+    assert "flag four records each (TP=2, FP=2" in text
+    assert "flag two" not in text.lower()
+    generator = (config.PROJECT_ROOT / "scripts" / "run_stage2a.py").read_text(
+        encoding="utf-8"
+    )
+    assert "flag four records each (TP=2, FP=2" in generator
+    assert "flag two" not in generator.lower()
     assert "p1" in text.lower() and "p4" in text.lower()
     assert "standardized" in text.lower()
     assert "latin hypercube" in text.lower() or "lhs" in text.lower()

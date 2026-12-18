@@ -21,6 +21,21 @@ All notable changes to SiliconGuard AI are documented here. The format follows
   and fails closed before joblib loading when an entry is missing or mismatched.
 - Dataset download/extraction verifies the pinned SECOM ZIP SHA-256, rejects
   corrupt archives, rejects path traversal, and extracts only expected members.
+- Model loaders resolve artifact paths inside `artifacts/models` and reject
+  absolute paths, Windows drive-relative paths, and parent traversal before any
+  `joblib.load` call; dashboard and evaluation loaders both require matching
+  frozen artifact records and mandatory checksum-registry entries.
+- Dataset downloads write to a temporary file and verify the pinned SECOM ZIP
+  SHA-256 before replacing an existing archive. Extraction rejects unexpected
+  members, absolute paths, Windows drive-relative paths, and traversal using either
+  slash style; existing raw files are verified against pinned digests before use.
+- CSV validation rejects duplicate headers even after leading blank lines, reports
+  duplicate/blank header positions informatively, and rejects Python boolean values
+  inside object columns. CSV export sanitizes leading tabs, carriage returns,
+  newlines, and control characters and quotes all fields so embedded control
+  characters remain valid CSV.
+- Stage 2A report wording now states that the full and PCA pipelines flag four
+  records each (TP=2, FP=2), matching the frozen metrics.
 - Audit duplicate-column grouping verifies exact column equality after hashing
   and reports the corrected seven group sizes (3, 4, 5, 10, 15, 33, 41).
 - Corrected Stage 2A interpretation: held-out AP exceeded the CV mean for all four
@@ -36,8 +51,11 @@ All notable changes to SiliconGuard AI are documented here. The format follows
 
 ### Changed
 
-- The five-row scanner example is labeled as an illustrative demo from
-  training-period rows, not a performance evaluation.
+- Removed the bundled five-row scanner demo (`scanner_example.csv`) and its
+  download action, plus the memorized-score results screenshot and the stale
+  `stage3_small_viewport.png` screenshot showing the removed download button. The
+  scanner keeps the header-only feature template and shows an explicit empty state
+  until a user uploads a valid CSV.
 - Added a training-only `modeling.forward_chaining_cv` diagnostic using earlier
   timestamp blocks only; it does not use held-out data and was not used for
   selection.
@@ -50,10 +68,11 @@ All notable changes to SiliconGuard AI are documented here. The format follows
 
 ### Verified
 
-- Full test suite (96 tests) passed; frozen models, split, and held-out result
+- Full test suite (124 tests) passed; frozen models, split, and held-out result
   tables were not retrained, modified, or reused for selection.
 - `scripts/verify_release.py` verifies both checksum manifests, all freeze pins,
-  the pinned ZIP digest, model loading, and illustrative example scoring.
+  the pinned ZIP digest, template schema, and loading all five checksum-verified
+  model pipelines without bundled demo scoring.
 
 ## [1.0.0] - 2026-12-16
 
@@ -65,7 +84,8 @@ All notable changes to SiliconGuard AI are documented here. The format follows
 - Dataset attribution documentation, licensing recommendation, v1.0.0 release
   notes, and this changelog.
 - `scripts/verify_release.py` to verify frozen checksums, model loading, template
-  schema, and unlabeled example scoring.
+  schema, and (at v1.0.0) temporary illustrative-upload scoring; the bundled scored
+  demo was later removed.
 - Minimal GitHub Actions test workflow in `.github/workflows/tests.yml`.
 - Stage 3 smaller-viewport browser screenshot (`stage3_small_viewport.png`).
 
@@ -86,8 +106,9 @@ All notable changes to SiliconGuard AI are documented here. The format follows
   secure TLS verification and the OS trust store.
 - All 77 tests passed in the clean environment.
 - All 20 Stage 1 checksums, 16 Stage 2A checksums, and 9 freeze pins verified.
-- Dashboard startup, model loading, example CSV inference, CSV downloads, model
-  switching, invalid upload rejection, and smaller-viewport rendering verified.
+- Dashboard startup, model loading, temporary illustrative-upload inference, CSV
+  downloads, model switching, invalid upload rejection, and smaller-viewport
+  rendering verified.
 
 ## Earlier development stages (pre-release)
 

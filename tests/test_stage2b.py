@@ -17,7 +17,6 @@ ROOT = config.PROJECT_ROOT
 APP_PATH = ROOT / "app.py"
 REPORT_PATH = ROOT / "reports" / "stage2b_report.md"
 SCREENSHOT_DIR = config.ARTIFACT_DIR / "screenshots"
-EXAMPLE_PATH = dashboard.TEMPLATE_DIR / dashboard.EXAMPLE_FILENAME
 TEMPLATE_PATH = dashboard.TEMPLATE_DIR / dashboard.TEMPLATE_FILENAME
 
 
@@ -27,8 +26,19 @@ def columns() -> list[str]:
 
 
 @pytest.fixture(scope="session")
-def example_bytes() -> bytes:
-    return EXAMPLE_PATH.read_bytes()
+def upload_bytes(columns) -> bytes:
+    rows = []
+    for row_number in range(5):
+        rows.append(
+            [
+                f"{(row_number + 1) * 0.1 + (column_number % 11) * 0.01:.4f}"
+                for column_number in range(len(columns))
+            ]
+        )
+    for row_number in range(4):
+        rows[row_number][-1] = ""
+    rows[4][0] = ""
+    return manual_csv(columns, rows)
 
 
 def manual_csv(columns: list[str], cell_rows: list[list[str]]) -> bytes:
@@ -68,18 +78,15 @@ def element_text(at) -> str:
     return "\n".join(parts)
 
 
-def test_template_and_example_files(columns):
-    assert TEMPLATE_PATH.is_file() and EXAMPLE_PATH.is_file()
+def test_template_file_only_and_no_bundled_example(columns):
+    assert TEMPLATE_PATH.is_file()
+    assert not (dashboard.TEMPLATE_DIR / "scanner_example.csv").exists()
+    assert not hasattr(dashboard, "EXAMPLE_FILENAME")
+    assert not hasattr(dashboard, "example_csv_bytes")
     assert TEMPLATE_PATH.read_bytes() == dashboard.template_csv_bytes()
     header = TEMPLATE_PATH.read_text(encoding="utf-8").strip().split(",")
     assert header == columns and len(header) == 590
     assert len(TEMPLATE_PATH.read_text(encoding="utf-8").strip().splitlines()) == 1
-    example = dashboard.validate_upload_csv(EXAMPLE_PATH.read_bytes())
-    assert example.n_rows == 5
-    assert example.n_columns == 590
-    assert list(example.frame.columns) == columns
-    assert example.missing_cells > 0
-    assert EXAMPLE_PATH.read_bytes() == dashboard.example_csv_bytes(5)
 
 
 def test_valid_upload_missing_statistics(columns):
@@ -144,20 +151,29 @@ def test_rejects_duplicate_csv_headers_before_pandas_renaming(columns):
     assert "S000" in text
 
 
+def test_rejects_duplicate_csv_headers_after_leading_blank_lines(columns):
+    payload = ("\n\n   \n" + ",".join(columns + ["S000"]) + "\n" + ",".join(["1.0"] * 591) + "\n").encode("utf-8")
+    with pytest.raises(dashboard.UploadValidationError) as info:
+        dashboard.validate_upload_csv(payload)
+    assert "Duplicate columns in CSV header" in str(info.value)
+    assert "S000" in str(info.value)
+
+
+def test_rejects_duplicate_empty_csv_headers_with_informative_error():
+    payload = ("S000,,S002,,\n1,2,3,4,5\n").encode("utf-8")
+    with pytest.raises(dashboard.UploadValidationError) as info:
+        dashboard.validate_upload_csv(payload)
+    text = str(info.value)
+    assert "empty column name(s)" in text
+    assert "position(s): 2, 4, 5" in text
+
+
 def test_canonical_feature_frame_validates_dtype_order_and_duplicates(columns):
-    raw = dashboard.example_csv_bytes().decode("utf-8").splitlines()
-    header, rows = raw[0], raw[1:]
-    cells = [line for line in rows]
-    frame = pd.DataFrame(
-        [[cell if cell != "" else np.nan for cell in line.split(",")] for line in cells],
-        columns=columns,
-        dtype=object,
-    )
-    # Parse as strings like an uploaded CSV then convert canonically.
-    string_frame = frame.astype(str).replace("nan", np.nan)
-    canonical = dashboard.canonical_feature_frame(string_frame.astype(float))
+    values = np.ones((3, len(columns)), dtype=object)
+    frame = pd.DataFrame(values, columns=columns, dtype=object)
+    canonical = dashboard.canonical_feature_frame(frame)
     assert canonical.dtypes.eq(float).all()
-    assert "S000" in list(canonical.columns)
+    assert list(canonical.columns) == columns
     with pytest.raises(ValueError, match="in order"):
         dashboard.canonical_feature_frame(canonical[list(reversed(columns))])
     with pytest.raises(ValueError, match="Duplicate feature columns"):
@@ -166,22 +182,41 @@ def test_canonical_feature_frame_validates_dtype_order_and_duplicates(columns):
     boolean["S001"] = True
     with pytest.raises(ValueError, match="Boolean feature columns"):
         dashboard.canonical_feature_frame(boolean)
-    nonnumeric = canonical.copy()
-    nonnumeric["S002"] = "abc"
+    object_boolean = frame.copy()
+    object_boolean.loc[1, "S003"] = True
+    with pytest.raises(ValueError, match="Boolean feature columns"):
+        dashboard.canonical_feature_frame(object_boolean)
+    nonnumeric = frame.copy()
+    nonnumeric.loc[2, "S002"] = "abc"
     with pytest.raises(ValueError, match="numeric values"):
         dashboard.canonical_feature_frame(nonnumeric)
 
 
-def test_csv_export_sanitizes_spreadsheet_formulas(example_bytes):
-    upload = dashboard.validate_upload_csv(example_bytes)
+def test_csv_export_sanitizes_spreadsheet_formulas(upload_bytes):
+    upload = dashboard.validate_upload_csv(upload_bytes)
     results = dashboard.build_results(upload, model_key="random_forest").copy()
-    payloads = ["=1+1", "+SUM(A1)", "-2+3", "@cmd", "\t=evil", " =1+1"]
+    payloads = [
+        "=1+1",
+        "+SUM(A1)",
+        "-2+3",
+        "@cmd",
+        "\t=evil",
+        "\r=evil",
+        "\n=evil",
+        "\x00@cmd",
+        " =1+1",
+    ]
+    results = pd.concat([results] * 2, ignore_index=True).iloc[: len(payloads)].copy()
+    results["predicted_class_at_0.5"] = results["predicted_class_at_0.5"].astype(object)
     for index, value in enumerate(payloads):
         results.loc[index, "predicted_class_at_0.5"] = value
     text = dashboard.results_to_csv(results).decode("utf-8")
-    exported = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    exported = pd.read_csv(
+        io.StringIO(text, newline=""), dtype=str, keep_default_na=False
+    )
     for value, exported_value in zip(payloads, exported["predicted_class_at_0.5"]):
         assert exported_value == "'" + value
+
 
 
 def test_missing_checksum_registry_entry_blocks_loading(monkeypatch):
@@ -221,6 +256,50 @@ def test_missing_freeze_sha256_blocks_loading(monkeypatch):
     with pytest.raises(dashboard.ModelIntegrityError) as info:
         dashboard.load_verified_model("random_forest")
     assert "no mandatory SHA-256 entry" in str(info.value)
+    assert calls == []
+
+
+def test_missing_freeze_artifact_record_blocks_loading(monkeypatch):
+    freeze = json.loads(json.dumps(dashboard.load_freeze()))
+    del freeze["persisted_pipelines"]["random_forest"]["artifact"]
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("joblib loader must not run without an artifact record")
+
+    monkeypatch.setattr(dashboard, "load_freeze", lambda: freeze)
+    monkeypatch.setattr(dashboard, "_load_joblib_cached", spy)
+    with pytest.raises(dashboard.ModelIntegrityError) as info:
+        dashboard.load_verified_model("random_forest")
+    assert "no mandatory artifact record" in str(info.value)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        "C:evil.joblib",
+        "C:/evil.joblib",
+        "/absolute/evil.joblib",
+        "artifacts/models/../best_model.joblib",
+        "artifacts/models/../../outside.joblib",
+        r"artifacts\models\..\best_model.joblib",
+    ],
+)
+def test_model_artifact_path_traversal_blocks_loading(monkeypatch, artifact):
+    freeze = json.loads(json.dumps(dashboard.load_freeze()))
+    freeze["persisted_pipelines"]["random_forest"]["artifact"] = artifact
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("joblib loader must not run for unsafe model paths")
+
+    monkeypatch.setattr(dashboard, "load_freeze", lambda: freeze)
+    monkeypatch.setattr(dashboard, "_load_joblib_cached", spy)
+    with pytest.raises(dashboard.ModelIntegrityError):
+        dashboard.load_verified_model("random_forest")
     assert calls == []
 
 
@@ -372,8 +451,8 @@ def test_all_persisted_models_load_verified_and_cached():
     assert len({id(model) for model in loaded}) == len(dashboard.MODEL_ORDER)
 
 
-def test_scores_thresholds_and_ranks_for_all_models(example_bytes):
-    upload = dashboard.validate_upload_csv(example_bytes)
+def test_scores_thresholds_and_ranks_for_all_models(upload_bytes):
+    upload = dashboard.validate_upload_csv(upload_bytes)
     for key in dashboard.MODEL_ORDER:
         pipeline = dashboard.load_verified_model(key)
         results = dashboard.build_results(upload, pipeline=pipeline, model_key=key)
@@ -415,7 +494,7 @@ def test_ranking_is_deterministic_and_ties_keep_upload_order(columns):
     assert ordered["risk_rank"].tolist() == [1, 2, 3]
 
 
-def test_inspection_budget_schedule_and_flags(example_bytes):
+def test_inspection_budget_schedule_and_flags(upload_bytes):
     assert tuple(evaluation.INSPECTION_BUDGETS) == (0.05, 0.10, 0.20, 0.30)
     for n_rows in (5, 10, 313):
         frame = dashboard.inspection_budget_frame(n_rows)
@@ -427,7 +506,7 @@ def test_inspection_budget_schedule_and_flags(example_bytes):
                 100.0 * min(expected, n_rows) / n_rows, abs=0.01
             )
     assert dashboard.inspection_budget_frame(5)["records_inspected"].tolist() == [1, 1, 1, 2]
-    upload = dashboard.validate_upload_csv(example_bytes)
+    upload = dashboard.validate_upload_csv(upload_bytes)
     results = dashboard.build_results(upload, model_key="random_forest")
     budgets = dashboard.inspection_budget_frame(upload.n_rows)
     for row in budgets.itertuples():
@@ -438,8 +517,8 @@ def test_inspection_budget_schedule_and_flags(example_bytes):
             assert (results.loc[~flag, "risk_rank"] > row.records_inspected).all()
 
 
-def test_export_csv_roundtrip_and_no_discovery_claims(example_bytes):
-    upload = dashboard.validate_upload_csv(example_bytes)
+def test_export_csv_roundtrip_and_no_discovery_claims(upload_bytes):
+    upload = dashboard.validate_upload_csv(upload_bytes)
     results = dashboard.build_results(upload, model_key="random_forest")
     payload = dashboard.results_to_csv(results)
     assert isinstance(payload, bytes)
@@ -503,36 +582,34 @@ def test_scanner_page_template_downloads_and_rejects_bad_upload():
     at.switch_page("src/silicon_guard/views/scanner.py").run()
     assert not at.exception
     labels = [button.label for button in at.download_button]
-    assert "Download CSV template (590-feature header)" in labels
-    assert "Download illustrative example (5 training rows)" in labels
+    assert labels == ["Download CSV template (590-feature header)"]
     assert len(at.file_uploader) == 1
     assert len(at.selectbox) == 1
     assert at.selectbox[0].value == "random_forest"
     page_text = element_text(at)
     assert "Uncalibrated" in page_text
-    assert "illustrative demo only" in page_text.lower()
-    assert "not a performance evaluation" in page_text.lower()
+    assert "No CSV uploaded yet" in page_text
+    assert "No bundled example file is provided" in page_text
     bad = b"S000,S001\n1,2\n"
     at.file_uploader[0].upload("bad.csv", bad, "text/csv").run()
     assert not at.exception
     assert at.error and "Missing required columns" in at.error[0].value
     assert [button.label for button in at.download_button] == [
         "Download CSV template (590-feature header)",
-        "Download illustrative example (5 training rows)",
     ]
     assert "Download ranked results CSV" not in [b.label for b in at.download_button]
 
 
-def test_scanner_page_scores_example_switches_model_and_exports(example_bytes):
+def test_scanner_page_scores_upload_switches_model_and_exports(upload_bytes):
     at = open_app()
     at.switch_page("src/silicon_guard/views/scanner.py").run()
-    at.file_uploader[0].upload("scanner_example.csv", example_bytes, "text/csv").run()
+    at.file_uploader[0].upload("batch.csv", upload_bytes, "text/csv").run()
     assert not at.exception
     assert not at.error
     metrics = {metric.label: metric.value for metric in at.metric}
     assert metrics["Rows scored"] == "5"
     assert metrics["Columns"] == "590"
-    assert metrics["Missing cells"] == "160 (5.42%)"
+    assert metrics["Missing cells"] == "5 (0.17%)"
     assert any("more than 50% missing" in warning.value for warning in at.warning)
     labels = [button.label for button in at.download_button]
     assert "Download ranked results CSV" in labels
@@ -638,7 +715,6 @@ def test_application_report_and_screenshots_exist():
     expected = (
         "stage2b_overview.png",
         "stage2b_scanner.png",
-        "stage2b_scanner_results.png",
         "stage2b_features.png",
         "stage2b_analysis.png",
     )
@@ -646,3 +722,5 @@ def test_application_report_and_screenshots_exist():
         path = SCREENSHOT_DIR / name
         assert path.is_file(), name
         assert path.stat().st_size > 5_000, name
+    assert not (SCREENSHOT_DIR / "stage2b_scanner_results.png").exists()
+    assert not (SCREENSHOT_DIR / "stage3_small_viewport.png").exists()

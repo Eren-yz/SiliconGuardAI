@@ -30,6 +30,11 @@ DOCUMENTED_FEATURES = 591
 RAW_ZIP_FILE = RAW_DIR / "secom.zip"
 RAW_ZIP_SHA256 = "eea568baf3c2229096d7d294cf0b096b5502bd96d92c0b80a65b84714059be8e"
 RAW_ARCHIVE_MEMBERS = ("secom.data", "secom_labels.data", "secom.names")
+RAW_FILE_SHA256 = {
+    "secom.data": "20f0e7ee434f7dcbae0eea9ffff009a2b57f42d6b0dc9a5bd4f00782c0a3374c",
+    "secom_labels.data": "126884cf453705c9e61a903fe906f0665a3b45ce3639e621edc5c93c89627e03",
+    "secom.names": "6d91b0b46cdee03064ee3e3112f937c1b3f7fcd9933575794ec07974e6f1ea59",
+}
 RAW_DATA_FILE = RAW_DIR / "secom.data"
 RAW_LABEL_FILE = RAW_DIR / "secom_labels.data"
 RAW_NAMES_FILE = RAW_DIR / "secom.names"

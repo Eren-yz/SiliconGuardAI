@@ -1,4 +1,4 @@
-"""Stage 3 release verification: frozen checksums, model loading, example scoring."""
+"""Stage 3 release verification: frozen checksums, ZIP digest, and model loading."""
 
 from __future__ import annotations
 
@@ -57,27 +57,20 @@ def main() -> int:
     if template_header != expected_features or len(expected_features) != 590:
         raise ValueError("Template schema mismatch")
 
-    example = (dashboard.TEMPLATE_DIR / dashboard.EXAMPLE_FILENAME).read_bytes()
-    validated = dashboard.validate_upload_csv(example)
-    model_rows: dict[str, list[float]] = {}
+    model_keys: list[str] = []
     for model_key in dashboard.MODEL_ORDER:
         pipeline = dashboard.load_verified_model(model_key)
-        results = dashboard.build_results(validated, pipeline=pipeline, model_key=model_key)
-        scores = [round(float(value), 6) for value in results["failure_score_uncalibrated"]]
-        if len(results) != 5 or results["risk_rank"].tolist() != [1, 2, 3, 4, 5]:
-            raise ValueError(f"Unexpected ranking for {model_key}")
-        if not all(0.0 <= score <= 1.0 for score in scores):
-            raise ValueError(f"Invalid scores for {model_key}")
-        model_rows[model_key] = scores
+        if not hasattr(pipeline, "predict_proba"):
+            raise ValueError(f"Loaded artifact is not a classifier pipeline: {model_key}")
+        model_keys.append(model_key)
 
     summary = {
         "stage1_manifest_entries": stage1_entries,
         "stage2a_manifest_entries": stage2a_entries,
         "freeze_pins": freeze_pins,
         "raw_zip_sha256_verified": True,
-        "example_rows_scored": validated.n_rows,
         "feature_columns": len(expected_features),
-        "models_verified": len(model_rows),
+        "models_verified": len(model_keys),
     }
     print(json.dumps(summary, indent=2))
     return 0

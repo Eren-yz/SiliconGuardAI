@@ -135,9 +135,11 @@ followed by the full set
 (0.194). At threshold 0.5
 the ANOVA variants flag a single record (precision 1.0, recall
 0.059), while the full
-and PCA pipelines flag two (recall
-0.118). One-record
-differences are not decision-grade evidence, and no variant produces a usable
+and PCA pipelines flag four records each (TP=2, FP=2; precision
+0.500, recall
+0.118). Small
+record-count differences are not decision-grade evidence, and no variant produces
+a usable
 operating point at the default threshold.
 
 ## 6. Feature and missing-value analysis

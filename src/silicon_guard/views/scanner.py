@@ -31,35 +31,21 @@ def main() -> None:
         "verified probabilities or this prototype as a production defect detection system.",
     )
 
-    st.subheader("1 · CSV template, example input, and schema rules")
+    st.subheader("1 · CSV template and schema rules")
     template_bytes = _template_file_bytes(
         dashboard.TEMPLATE_FILENAME, dashboard.template_csv_bytes
     )
-    example_bytes = _template_file_bytes(
-        dashboard.EXAMPLE_FILENAME, dashboard.example_csv_bytes
-    )
-    download_cols = st.columns(2)
-    download_cols[0].download_button(
+    st.download_button(
         "Download CSV template (590-feature header)",
         data=template_bytes,
         file_name=dashboard.TEMPLATE_FILENAME,
         mime="text/csv",
         key="download_template",
     )
-    download_cols[1].download_button(
-        "Download illustrative example (5 training rows)",
-        data=example_bytes,
-        file_name=dashboard.EXAMPLE_FILENAME,
-        mime="text/csv",
-        key="download_example",
-    )
     st.caption(
         "The template contains only the header row and is not itself scorable; add at least one "
-        "complete data row. The example is an **illustrative demo only, not a performance "
-        "evaluation**: it contains the first five unlabeled SECOM feature rows from the "
-        "chronological training period with their natural missing values (not held-out or "
-        "independent test data), and it exists only to demonstrate upload and scoring mechanics. "
-        "Both use exactly the 590 columns S000–S589 in order, with no label or timestamp column."
+        "complete data row with exactly the 590 columns S000–S589 in order, and no label or "
+        "timestamp column. No bundled example file is provided."
     )
     with st.expander("Accepted and rejected input rules"):
         st.markdown(
@@ -100,8 +86,9 @@ def main() -> None:
 
     if uploaded is None:
         st.info(
-            "Upload a CSV batch to score it. You can start from the example input above, or "
-            "download the template, fill rows, and upload your own file."
+            "No CSV uploaded yet. Download the 590-feature template above, fill in your own "
+            "numeric rows (leaving missing cells blank or using the documented missing tokens), "
+            "and upload the file to score it. Results remain empty until a valid upload is provided."
         )
         ui.footer()
         return

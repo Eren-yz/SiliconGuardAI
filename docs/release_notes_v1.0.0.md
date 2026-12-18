@@ -45,25 +45,33 @@ added, and frozen evaluation results were not modified.
 - **Clean environment:** isolated Python 3.12.13 virtual environment, pinned
   dependencies installed with `uv pip install --system-certs` (TLS verification
   enabled, OS trust store). All 51 installed packages were compatible.
-- **Tests:** 77 passed at the v1.0.0 release (the suite was expanded to 96 tests
-  in the post-audit corrective revision; see `CHANGELOG.md`).
+- **Tests:** 77 passed at the v1.0.0 release; the post-audit corrective revisions
+  expanded the suite to 124 tests (see `CHANGELOG.md`).
 - **Artifact integrity:** 20 Stage 1 manifest entries, 16 Stage 2A manifest entries,
   and 9 freeze pins (5 model artifacts, split, 3 raw files) verified by SHA-256.
-- **Runtime:** local Streamlit startup from the clean environment, five-row example
-  validation (`160` missing cells, `5.42%`), all five model loads, and example
-  scoring verified.
-- **Browser:** example upload, ranking and warning display, model switch to
-  ANOVA-20 (`lr_select20.joblib`), ranked CSV download (512 bytes), invalid CSV
-  rejection, and smaller-viewport rendering at 500 x 844 verified. Stage 2B
+- **Runtime:** local Streamlit startup from the clean environment, all five model
+  loads, and illustrative-upload scoring verified at release time. The bundled
+  scored demo was later removed in the release-blocker fix; the scanner now shows
+  an explicit empty state and keeps only the downloadable 590-column template.
+- **Browser:** historical release QA used a temporary five-row upload for ranking
+  and warning display, model switch to ANOVA-20 (`lr_select20.joblib`), ranked CSV
+  download, invalid CSV rejection, and smaller-viewport rendering at 500 x 844.
+  The memorized-score results screenshot from that demo was removed. Stage 2B
   browser evidence was reused for the desktop screenshots and interactions.
 - **Audit:** no secrets, machine-specific paths, or tracked temporary/cache files
   found; imports compile; `pip check` / `uv pip check` report compatibility.
+- **Corrective release blockers:** path-restricted model loaders with mandatory
+  checksum records, complete archive safety (unexpected members, drive-relative
+  paths, temporary verified downloads, existing raw-file verification), stricter
+  CSV validation/export, and corrected Stage 2A report wording were added before
+  the local corrective commit.
 
 ## Screenshots
 
 See `artifacts/screenshots/` (`stage2b_overview.png`, `stage2b_scanner.png`,
-`stage2b_scanner_results.png`, `stage2b_features.png`, `stage2b_analysis.png`,
-and `stage3_small_viewport.png`).
+`stage2b_features.png`, and `stage2b_analysis.png`). The memorized-score
+`stage2b_scanner_results.png` screenshot and the stale `stage3_small_viewport.png`
+screenshot of the removed example-download button were removed.
 
 ## Known limitations
 

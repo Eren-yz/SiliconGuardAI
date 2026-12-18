@@ -1,4 +1,4 @@
-"""Prepare deterministic Stage 2B dashboard inputs (CSV template and example)."""
+"""Prepare the deterministic Stage 2B dashboard CSV template."""
 
 from __future__ import annotations
 

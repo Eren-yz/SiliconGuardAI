@@ -29,15 +29,41 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_zip_digest(path: Path, expected_sha256: str = config.RAW_ZIP_SHA256) -> str:
+def verify_zip_digest(path: Path, expected_sha256: str | None = None) -> str:
     """Verify the downloaded archive before any extraction."""
+    expected = config.RAW_ZIP_SHA256 if expected_sha256 is None else expected_sha256
     digest = sha256_file(path)
-    if digest != expected_sha256:
+    if digest != expected:
         raise ValueError(
-            f"SECOM archive checksum mismatch: expected {expected_sha256[:12]}..., "
+            f"SECOM archive checksum mismatch: expected {expected[:12]}..., "
             f"computed {digest[:12]}..."
         )
     return digest
+
+
+def verify_raw_files() -> bool:
+    """Verify existing raw files against the pinned dataset digests."""
+    for name in config.RAW_ARCHIVE_MEMBERS:
+        path = config.RAW_DIR / name
+        if not path.is_file():
+            raise ValueError(f"Missing raw dataset file: {name}")
+        actual = sha256_file(path)
+        expected = config.RAW_FILE_SHA256[name]
+        if actual != expected:
+            raise ValueError(
+                f"Raw file checksum mismatch for {name}: expected {expected[:12]}..., "
+                f"computed {actual[:12]}..."
+            )
+    return True
+
+
+def _unsafe_archive_member(name: str) -> bool:
+    normalized = name.replace("\\", "/")
+    if not normalized or normalized.startswith("/"):
+        return True
+    if len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha():
+        return True
+    return ".." in normalized.split("/")
 
 
 def safe_extract_zip(
@@ -45,7 +71,7 @@ def safe_extract_zip(
     target_dir: Path,
     expected_members: tuple[str, ...] = config.RAW_ARCHIVE_MEMBERS,
 ) -> list[Path]:
-    """Extract only expected members after rejecting unsafe archive paths."""
+    """Extract only the exact expected members after validating archive paths."""
     target_dir = Path(target_dir).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
     extracted: list[Path] = []
@@ -53,14 +79,24 @@ def safe_extract_zip(
         corrupt = archive.testzip()
         if corrupt is not None:
             raise ValueError(f"Corrupt member in SECOM archive: {corrupt}")
+        names = archive.namelist()
+        unexpected = [
+            name
+            for name in names
+            if name not in expected_members or _unsafe_archive_member(name)
+        ]
+        if unexpected:
+            raise ValueError(
+                f"Archive contains unexpected or unsafe members: {unexpected}"
+            )
         for member in archive.infolist():
-            member_path = Path(member.filename)
-            if member_path.is_absolute() or ".." in member_path.parts:
-                raise ValueError(f"Unsafe archive member path: {member.filename}")
-            destination = (target_dir / member_path).resolve()
+            normalized = member.filename.replace("\\", "/")
+            destination = (target_dir / Path(*normalized.split("/"))).resolve()
             if destination != target_dir and target_dir not in destination.parents:
-                raise ValueError(f"Archive member escapes target directory: {member.filename}")
-        missing = [name for name in expected_members if name not in archive.namelist()]
+                raise ValueError(
+                    f"Archive member escapes target directory: {member.filename}"
+                )
+        missing = [name for name in expected_members if name not in names]
         if missing:
             raise ValueError(f"SECOM archive is missing expected members: {missing}")
         for name in expected_members:
@@ -72,23 +108,34 @@ def safe_extract_zip(
 
 
 def download_raw(force: bool = False) -> Path:
-    """Download and checksum-verify the official UCI archive."""
+    """Download and checksum-verify the official UCI archive before replacement."""
     config.RAW_DIR.mkdir(parents=True, exist_ok=True)
     if config.RAW_ZIP_FILE.exists() and not force:
         verify_zip_digest(config.RAW_ZIP_FILE)
         return config.RAW_ZIP_FILE
-    with urllib.request.urlopen(config.DATASET_URL, timeout=120) as response:
-        config.RAW_ZIP_FILE.write_bytes(response.read())
-    verify_zip_digest(config.RAW_ZIP_FILE)
+    temp_path = config.RAW_ZIP_FILE.with_name(config.RAW_ZIP_FILE.name + ".download")
+    try:
+        with urllib.request.urlopen(config.DATASET_URL, timeout=120) as response:
+            with open(temp_path, "wb") as handle:
+                shutil.copyfileobj(response, handle)
+        verify_zip_digest(temp_path)
+        temp_path.replace(config.RAW_ZIP_FILE)
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
     return config.RAW_ZIP_FILE
 
 
 def ensure_raw_files() -> None:
-    """Extract the raw files safely, downloading and verifying when required."""
-    if config.RAW_DATA_FILE.exists() and config.RAW_LABEL_FILE.exists():
+    """Verify existing raw files or extract them from a verified archive."""
+    if all(
+        (config.RAW_DIR / name).is_file() for name in config.RAW_ARCHIVE_MEMBERS
+    ):
+        verify_raw_files()
         return
     download_raw()
     safe_extract_zip(config.RAW_ZIP_FILE, config.RAW_DIR)
+    verify_raw_files()
 
 
 def load_raw_features() -> pd.DataFrame:
@@ -113,6 +160,7 @@ def load_raw_labels() -> pd.DataFrame:
 
 def load_dataset() -> tuple[pd.DataFrame, pd.Series, pd.Series]:
     """Return features, labels, and timestamps in raw file order."""
+    ensure_raw_files()
     features = load_raw_features()
     labels = load_raw_labels()
     if len(features) != len(labels):

@@ -184,7 +184,8 @@ def test_clamped_select_k_handles_small_feature_sets():
         np.random.default_rng(1).normal(size=(30, 3)), columns=list("abc")
     )
     target = pd.Series([0] * 20 + [1] * 10)
-    selector = ClampedSelectKBest(k=40).fit(frame, target)
+    with pytest.warns(UserWarning, match="greater than n_features"):
+        selector = ClampedSelectKBest(k=40).fit(frame, target)
     assert selector.k == 40
     assert selector.k_ == 3
     assert selector.transform(frame).shape[1] == 3
@@ -194,7 +195,9 @@ def test_clamped_select_k_handles_small_feature_sets():
             ("select", ClampedSelectKBest(k=40)),
             ("model", DummyClassifier(strategy="prior")),
         ]
-    ).fit(frame, target)
+    )
+    with pytest.warns(UserWarning, match="greater than n_features"):
+        pipeline.fit(frame, target)
     assert variant_description(pipeline)["selected_k"] == 3
     assert pipeline.named_steps["select"].k == 40
 

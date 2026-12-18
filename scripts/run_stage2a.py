@@ -346,9 +346,11 @@ followed by the full set
 ({metrics['logistic_regression_pca95']['average_precision']:.3f}). At threshold 0.5
 the ANOVA variants flag a single record (precision 1.0, recall
 {metrics['logistic_regression_select20']['failure_recall']:.3f}), while the full
-and PCA pipelines flag two (recall
-{metrics['logistic_regression_full']['failure_recall']:.3f}). One-record
-differences are not decision-grade evidence, and no variant produces a usable
+and PCA pipelines flag four records each (TP=2, FP=2; precision
+{metrics['logistic_regression_full']['failure_precision']:.3f}, recall
+{metrics['logistic_regression_full']['failure_recall']:.3f}). Small
+record-count differences are not decision-grade evidence, and no variant produces
+a usable
 operating point at the default threshold.
 
 ## 6. Feature and missing-value analysis
