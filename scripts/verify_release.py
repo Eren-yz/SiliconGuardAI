@@ -13,7 +13,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from silicon_guard import config, dashboard  # noqa: E402
+from silicon_guard import config, dashboard, dataset  # noqa: E402
 
 
 def verify_manifest(relative_path: str) -> int:
@@ -47,6 +47,7 @@ def main() -> int:
         if dashboard.sha256_file(ROOT / record["path"]) != record["sha256"]:
             raise ValueError(f"Raw checksum mismatch: {record['path']}")
         freeze_pins += 1
+    dataset.verify_zip_digest(config.RAW_ZIP_FILE)
 
     expected_features = dashboard.feature_ids()
     template_reader = csv.reader(
@@ -73,6 +74,7 @@ def main() -> int:
         "stage1_manifest_entries": stage1_entries,
         "stage2a_manifest_entries": stage2a_entries,
         "freeze_pins": freeze_pins,
+        "raw_zip_sha256_verified": True,
         "example_rows_scored": validated.n_rows,
         "feature_columns": len(expected_features),
         "models_verified": len(model_rows),

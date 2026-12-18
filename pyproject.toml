@@ -7,6 +7,18 @@ name = "silicon-guard-ai"
 version = "1.0.0"
 description = "Lightweight semiconductor yield excursion prediction on the UCI SECOM dataset"
 requires-python = ">=3.12"
+dependencies = [
+    "pandas==3.1.2",
+    "numpy==2.5.5",
+    "scikit-learn==1.10.0",
+    "matplotlib==3.11.2",
+    "seaborn==0.13.2",
+    "joblib==1.6.0",
+    "streamlit==1.68.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

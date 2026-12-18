@@ -95,6 +95,49 @@ def test_confusion_matrices_are_consistent(metrics_table):
         assert row["threshold"] == 0.5
         assert np.isclose(row["accuracy"], (row["tp"] + row["tn"]) / 313, atol=1e-6)
         assert row["average_precision"] > 0
+    rf = metrics_table.loc["random_forest"]
+    assert rf["predicted_failures"] == 0
+    assert rf["failure_recall"] == 0.0
+    assert rf["failure_precision"] == 0.0
+
+
+def test_core_evaluation_predictions_and_intervals():
+    y_true = np.array([-1, -1, 1, 1, -1, 1])
+    scores = np.array([0.1, 0.2, 0.9, 0.4, 0.6, 0.8])
+    metrics = evaluation.evaluate_predictions(y_true, scores, threshold=0.5)
+    assert metrics["threshold"] == 0.5
+    assert metrics["n"] == 6
+    assert (metrics["tn"], metrics["fp"], metrics["fn"], metrics["tp"]) == (2, 1, 1, 2)
+    assert metrics["failure_precision"] == pytest.approx(2 / 3)
+    assert metrics["failure_recall"] == pytest.approx(2 / 3)
+    assert metrics["accuracy"] == pytest.approx(4 / 6)
+    assert 0.0 <= metrics["roc_auc"] <= 1.0
+    assert 0.0 <= metrics["average_precision"] <= 1.0
+    low, high = evaluation.wilson_interval(0, 17)
+    assert low == 0.0 and 0.1 < high < 0.25
+    assert evaluation.inspected_count(313, 0.05) == 16
+    assert evaluation.inspected_count(5, 0.05) == 1
+
+
+def test_tie_sensitivity_matches_saved_risk_budgets(predictions, risk_table):
+    sensitivity = evaluation.risk_budget_tie_sensitivity(
+        predictions["y_true"].to_numpy(),
+        predictions["failure_score_uncalibrated"].to_numpy(),
+    )
+    assert sensitivity["budget_pct"].tolist() == [5, 10, 20, 30]
+    assert sensitivity["deterministic_failures_found"].tolist() == (
+        risk_table["failures_inspected"].tolist()
+    )
+    by_budget = sensitivity.set_index("budget_pct")
+    assert bool(by_budget.loc[5, "boundary_tie"]) is False
+    assert bool(by_budget.loc[10, "boundary_tie"]) is False
+    assert bool(by_budget.loc[20, "boundary_tie"]) is True
+    assert by_budget.loc[20, "min_failures_found"] == 5
+    assert by_budget.loc[20, "max_failures_found"] == 6
+    assert by_budget.loc[30, "min_failures_found"] == 7
+    assert by_budget.loc[30, "max_failures_found"] == 7
+    assert (sensitivity["min_failures_found"] <= sensitivity["deterministic_failures_found"]).all()
+    assert (sensitivity["deterministic_failures_found"] <= sensitivity["max_failures_found"]).all()
 
 
 def test_predictions_use_frozen_split_and_default_threshold(predictions):
@@ -237,7 +280,7 @@ def test_stage2a_checksums_and_figures_exist():
         assert figure.exists() and figure.stat().st_size > 5_000
 
 
-def test_report_documents_limits_and_secure_install():
+def test_report_documents_limits_and_corrects_cv_claims():
     text = REPORT.read_text(encoding="utf-8")
     for heading in ("Held-out metrics", "risk ranking", "Uncertainty", "TLS", "Limitations"):
         assert heading.lower() in text.lower()
@@ -247,3 +290,16 @@ def test_report_documents_limits_and_secure_install():
     assert "--system-certs" in text
     assert "certificate verification" in text.lower()
     assert "not tuned" in text.lower()
+    # Corrected CV interpretation: select40 ROC-AUC fell despite AP improvement.
+    assert "all four frozen" not in text.lower()
+    assert "select40" in text.lower() and "0.640" in text
+    assert "zero failure recall" in text.lower()
+    assert "not time-aware" in text.lower()
+    assert "post-hoc descriptive" in text.lower()
+    assert "tie" in text.lower()
+    assert "p1" in text.lower() and "p4" in text.lower()
+    assert "standardized" in text.lower()
+    assert "latin hypercube" in text.lower() or "lhs" in text.lower()
+    assert "permutation" in text.lower()
+    assert "brier" in text.lower() and "ece" in text.lower()
+    assert "Verified in this environment" not in text

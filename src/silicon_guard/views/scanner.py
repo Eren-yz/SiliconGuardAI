@@ -47,7 +47,7 @@ def main() -> None:
         key="download_template",
     )
     download_cols[1].download_button(
-        "Download example input (5 unlabeled rows)",
+        "Download illustrative example (5 training rows)",
         data=example_bytes,
         file_name=dashboard.EXAMPLE_FILENAME,
         mime="text/csv",
@@ -55,9 +55,11 @@ def main() -> None:
     )
     st.caption(
         "The template contains only the header row and is not itself scorable; add at least one "
-        "complete data row. The example contains the first five unlabeled SECOM feature rows "
-        "from the training period with their natural missing values. Both use exactly the 590 "
-        "columns S000–S589 in order, with no label or timestamp column."
+        "complete data row. The example is an **illustrative demo only, not a performance "
+        "evaluation**: it contains the first five unlabeled SECOM feature rows from the "
+        "chronological training period with their natural missing values (not held-out or "
+        "independent test data), and it exists only to demonstrate upload and scoring mechanics. "
+        "Both use exactly the 590 columns S000–S589 in order, with no label or timestamp column."
     )
     with st.expander("Accepted and rejected input rules"):
         st.markdown(
@@ -66,9 +68,10 @@ def main() -> None:
             "- Missing values: leave a cell blank or use `NA`, `NaN`, `N/A`, `null`, or `None`. "
             "These are passed through to the fitted preprocessing pipeline, which imputes with "
             "training-fold medians inside the saved artifact.\n"
-            "- Rejected: missing or unexpected columns, duplicate columns, empty files or "
-            "header-only files, non-numeric text, `inf`/`-inf`/`NaN`-like infinities, and rows "
-            "that are entirely missing.\n"
+            "- Rejected: missing or unexpected columns, duplicate CSV headers, empty files or "
+            "header-only files, boolean values (`TRUE`/`FALSE`, `yes`/`no`, `T`/`F`), "
+            "non-numeric text, `inf`/`-inf`/`NaN`-like infinities, and rows that are entirely "
+            "missing. Accepted numeric cells are converted to canonical floats before scoring.\n"
             "- Excessive missingness: any row or column more than 50% missing is flagged with a "
             "warning; flagged rows are still scored but rely heavily on imputation."
         )

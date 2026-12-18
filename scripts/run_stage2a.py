@@ -107,6 +107,9 @@ def main() -> dict:
     risk_frame.to_csv(EVAL_DIR / "risk_budgets.csv", index=False)
     capture_frame = evaluation.capture_curve(y_test, scores_by_model["random_forest"])
     capture_frame.to_csv(EVAL_DIR / "capture_curve.csv", index=False)
+    tie_frame = evaluation.risk_budget_tie_sensitivity(
+        y_test, scores_by_model["random_forest"]
+    )
     timings["risk_ranking_s"] = round(time.perf_counter() - step, 2)
 
     input_counts = {
@@ -197,8 +200,30 @@ def main() -> dict:
     top_features = feature_frame["random_forest_top_features"]
     rf_ap_cv = cv_lookup[("random_forest", "average_precision")]
     rf_auc_cv = cv_lookup[("random_forest", "roc_auc")]
+    select40_auc_cv = cv_lookup[("logistic_regression_select40", "roc_auc")]
+    select40_ap_cv = cv_lookup[("logistic_regression_select40", "average_precision")]
+    lr_deltas = "; ".join(
+        f"{variant} AP {cv_lookup[(model, 'average_precision')].delta_test_minus_cv:+.3f} "
+        f"/ ROC-AUC {cv_lookup[(model, 'roc_auc')].delta_test_minus_cv:+.3f}"
+        for model, variant in (
+            ("logistic_regression_full", "full"),
+            ("logistic_regression_select20", "select20"),
+            ("logistic_regression_pca95", "pca95"),
+        )
+    )
     prevalence = float((y_test == config.FAIL_LABEL).mean())
     budget_rows = {int(row.budget_pct): row for row in risk_frame.itertuples()}
+    tie_rows = {int(row.budget_pct): row for row in tie_frame.itertuples()}
+    tie20 = tie_rows[20]
+    tie30 = tie_rows[30]
+    min20_lift = tie20.min_failures_found / budget_rows[20].expected_failures_if_random
+    audit_meta = json.loads((config.META_DIR / "audit.json").read_text(encoding="utf-8"))
+    duplicate_group_sizes = sorted(
+        len(group)
+        for group in audit_meta["degeneracy"]["duplicate_column_groups"]
+    )
+    duplicate_sizes_text = ", ".join(str(size) for size in duplicate_group_sizes[:-1])
+    duplicate_sizes_text += f", and {duplicate_group_sizes[-1]}"
     flagging = [
         name for name, record in metrics.items()
         if name != "majority_baseline" and record["predicted_failures"] > 0
@@ -256,7 +281,9 @@ The held-out result is clearly weaker than the Stage 1 estimate. Random Forest
 AP is {tree_record['average_precision']:.3f} against a {prevalence:.3f} failure
 prevalence and its ROC-AUC is {tree_record['roc_auc']:.3f}; the bootstrap
 intervals in section 7 include chance-level performance, so this partition does
-not support a reliable ranking claim. {flagging_text} {silent_text} Failure scores
+not support a reliable ranking claim. {flagging_text} {silent_text} In
+particular, the primary Random Forest has **zero failure recall** at the fixed
+0.5 threshold ({tree_record['tp']} of 17 held-out failures flagged). Failure scores
 are **uncalibrated** ranking scores, not verified probabilities.
 
 ## 3. Stage 1 cross-validation versus held-out
@@ -266,11 +293,18 @@ are **uncalibrated** ranking scores, not verified probabilities.
 Delta = held-out minus CV mean. On the later period the Random Forest lost
 {abs(rf_ap_cv.delta_test_minus_cv):.3f} AP ({rf_ap_cv.cv_mean:.3f} to
 {rf_ap_cv.test_value:.3f}) and {abs(rf_auc_cv.delta_test_minus_cv):.3f} ROC-AUC
-({rf_auc_cv.cv_mean:.3f} to {rf_auc_cv.test_value:.3f}), while all four frozen
-Logistic Regression pipelines scored slightly above their CV means. With 17
-held-out failures these gaps sit inside sampling noise, but the direction is
-informative: the random-CV model ordering (Random Forest first) is not
-reproduced chronologically.
+({rf_auc_cv.cv_mean:.3f} to {rf_auc_cv.test_value:.3f}), with zero failure recall
+at the fixed 0.5 threshold. Held-out AP was above the CV mean for all four
+Logistic Regression variants, but ROC-AUC was not:
+`logistic_regression_select40` ROC-AUC fell from {select40_auc_cv.cv_mean:.3f}
+to {select40_auc_cv.test_value:.3f}
+(delta {select40_auc_cv.delta_test_minus_cv:+.3f}) even though its AP rose from
+{select40_ap_cv.cv_mean:.3f} to {select40_ap_cv.test_value:.3f}
+(delta {select40_ap_cv.delta_test_minus_cv:+.3f}). The other three rose on both
+metrics: {lr_deltas}. These are single-partition comparisons, not evidence that
+any variant generalises better. With 17 held-out failures the gaps sit inside
+sampling uncertainty, but the random-CV model ordering (Random Forest first) is
+not reproduced chronologically.
 
 ## 4. Random Forest risk ranking at fixed inspection budgets
 
@@ -286,6 +320,18 @@ failure score. Lift is modest and non-monotonic: {budget_rows[5].lift:.2f}x at 5
 inspection); the 20% budget captures {budget_rows[20].failure_coverage:.0%} of the
 failures. Given the weak ranking signal, these budgets are diagnostics rather than
 an operational inspection policy.
+
+Tie sensitivity at the budget cutoffs: the 5% and 10% cutoffs have no
+boundary tie. At 20% the cutoff score {tie20.cutoff_score:.6f} falls inside a
+{tie20.tied_at_cutoff}-record tie group, so tie-breaking can change captured
+failures from {tie20.min_failures_found} (coverage {tie20.min_failure_coverage:.3f},
+lift {min20_lift:.2f}x) to the deterministic
+{tie20.deterministic_failures_found} (coverage {tie20.max_failure_coverage:.3f},
+lift {budget_rows[20].lift:.2f}x). At 30% the cutoff score
+{tie30.cutoff_score:.6f} also falls inside a tie group
+({tie30.tied_at_cutoff} tied records), but the captured failure count remains
+{tie30.deterministic_failures_found} regardless of tie order. Ties are broken by
+input row order in the saved table.
 
 ## 5. Feature reduction comparison (held-out, frozen pipelines)
 
@@ -333,6 +379,15 @@ operating point at the default threshold.
   {feature_frame['missing_value_handling']['test_rows']}.
 - All identifiers are anonymous (`S000`-`S589`). No physical sensor meaning,
   unit, or process interpretation is claimed.
+- Coefficient interpretation and collinearity: this repository contains no
+  features named `p1`-`p4` and no saved raw-vs-standardized coefficient table.
+  The Logistic Regression pipelines receive standardized features
+  (`StandardScaler` inside each pipeline), so coefficients would be on a
+  standardized scale, not raw-unit effects. The audit's
+  {len(duplicate_group_sizes)} exact duplicate-column groups (sizes
+  {duplicate_sizes_text}) remain in the full feature set, creating exact
+  collinearity; individual coefficients are unstable and are not interpreted as
+  causal or per-unit effects.
 
 ## 7. Uncertainty and interpretation
 
@@ -340,7 +395,10 @@ operating point at the default threshold.
   {tree_record['failure_recall']:.3f} with a Wilson 95% interval of
   [{wilson[0]:.3f}, {wilson[1]:.3f}]; a single record moves recall by
   {1 / 17:.3f}.
-- Bootstrap 95% intervals (2000 resamples, seed 42) for the Random Forest:
+- Bootstrap 95% intervals (2000 IID row resamples of the 313 held-out records,
+  seed 42) are post-hoc descriptive summaries, not pre-registered bounds; they
+  resample individual rows and ignore timestamp grouping and chronological
+  dependence, so they are not time-aware. For the Random Forest:
   AP [{bootstrap_rf['average_precision']['lower']:.3f},
   {bootstrap_rf['average_precision']['upper']:.3f}],
   ROC-AUC [{bootstrap_rf['roc_auc']['lower']:.3f},
@@ -350,30 +408,39 @@ operating point at the default threshold.
   The AP interval starts below the {prevalence:.3f} held-out prevalence and the
   ROC-AUC interval includes 0.5, so chance-level ranking cannot be excluded.
   Intervals this wide do not support strong claims about deployment accuracy.
+- Brier score and expected calibration error (ECE) are not part of the saved
+  Stage 2A tables. Because failure scores are uncalibrated, any Brier/ECE
+  calculation would be post-hoc descriptive only and would not establish
+  calibration or justify an operational threshold.
 - Random stratified CV inside the training partition answers "how well does the
-  model generalise to randomly held-out records from the same period". The
+  model generalise to randomly held-out records from the same period". The same
+  random folds were used for model and hyperparameter selection, so CV means are
+  model-selection scores, not unbiased generalisation estimates. The
   chronological test evaluates a later period, so drift, process changes, and
   seasonality are inside the estimate. The two numbers are not interchangeable;
   the held-out value is the honest one for future records.
+- A training-only forward-chaining diagnostic (`modeling.forward_chaining_cv`)
+  can score later training-period timestamp blocks using only earlier training
+  blocks and the same frozen configurations. It is documented as a diagnostic
+  only: it uses no held-out rows or labels, was not used for selection, and does
+  not establish better generalisation.
 - Because scores are uncalibrated, any operational threshold must be chosen and
   validated on data that is not used for this report.
 
 ## 8. Reproducible installation (TLS)
 
-The previous `--trusted-host` advice has been removed; certificate verification
-is never disabled.
+Certificate verification is never disabled and `--trusted-host` must not be used.
 
-- Preferred: `uv pip install --python .venv\\Scripts\\python.exe --system-certs -r requirements.txt`
+- Runtime dependencies: `-r requirements.txt`
+- Development/test dependencies: `-r requirements-dev.txt` (adds pytest)
+- Preferred: `uv pip install --python .venv/Scripts/python.exe --system-certs -r requirements.txt`
   (uv resolves certificates through the operating-system store).
 - pip: `python -m pip install --use-feature=truststore -r requirements.txt`
   (uses the OS store through `truststore`).
-- Verified in this environment: `pip download --use-feature=truststore six==1.16.0`
-  succeeded over HTTPS, and `uv pip install --system-certs --dry-run -r requirements.txt`
-  reported `Checked 8 packages / Would make no changes`.
-- Remaining blocker: this network still terminates TLS with a private CA. Secure
-  installation works only because that CA is installed in the OS store; a host
-  without it must obtain the corporate CA certificate rather than disabling
-  verification.
+- On a network with a private TLS-terminating proxy, install the organization's
+  CA certificate in the operating-system trust store; the commands above then
+  work unchanged. No environment-specific install success or package count is
+  recorded in this generated report.
 
 ## 9. Artifacts
 
@@ -382,14 +449,27 @@ is never disabled.
 - `artifacts/metadata/stage2a_freeze.json`, `stage2a_summary.json`.
 - `artifacts/figures/stage2a_*.png`: PR/ROC, confusion matrices, risk budget,
   CV vs held-out, Random Forest importance.
-- Stage 1 files (dataset, split, models, 37 tests) are unchanged.
+- Stage 1 artifacts were not modified by Stage 2A; the Stage 2A checksum
+  manifest pins the evaluation tables, figures, freeze/summary metadata, and
+  this report.
 
 ## 10. Limitations
 
-- 313 held-out records and 17 failures limit statistical power.
+- 313 held-out records and 17 failures limit statistical power; a single
+  failure moves recall by {1 / 17:.3f}.
 - No calibration, no threshold optimisation, and no new algorithms in this stage.
-- Anonymous features prevent any process-level or causal interpretation.
-- This stage is an offline estimate; no production claim is made.
+  Bootstrap intervals are IID row-level post-hoc summaries and not time-aware;
+  Brier/ECE and calibration curves are not reported.
+- Hyperparameter search was an exhaustive small grid, not stratified-uniform
+  random search or Latin Hypercube sampling (LHS); no sampling sensitivity
+  analysis was performed.
+- Random Forest importance is impurity-based (MDI), not permutation importance;
+  permutation and consumer-permutation sensitivity were not assessed, and
+  duplicated or correlated feature groups can share or mask importance.
+- Anonymous features prevent any process-level or causal interpretation; no
+  `p1`-`p4` identifiers exist and standardized Logistic Regression coefficients
+  are not raw-unit or causal effects.
+- This stage is an offline estimate; no production or deployment claim is made.
 """
     REPORT_PATH.write_text(report, encoding="utf-8")
     timings["report_s"] = round(time.perf_counter() - step, 2)

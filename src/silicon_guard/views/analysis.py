@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from silicon_guard import config, dashboard, dashboard_ui as ui
+from silicon_guard import config, dashboard, dashboard_ui as ui, evaluation
 
 
 def _short_model(name: str) -> str:
@@ -83,7 +83,9 @@ def main() -> None:
         f"Model selection used mean Average Precision on identical stratified 5-fold folds inside "
         f"the training partition only; the Dummy baseline is shown for reference and excluded "
         f"from selection. Best Stage 1 CV row: {best_cv['model']} ({best_cv['variant']}), mean AP "
-        f"{best_cv['mean_average_precision']:.4f}. These random CV folds are not temporal validation."
+        f"{best_cv['mean_average_precision']:.4f}. These random CV folds are not temporal "
+        "validation, and because the same folds were used for model/hyperparameter selection, "
+        "the selected model's CV score is a model-selection score, not an unbiased estimate."
     )
     cv_figures = st.columns(2)
     with cv_figures[0]:
@@ -248,11 +250,13 @@ def main() -> None:
         f"{held_out_records} records. A single held-out record shifts failure recall by "
         f"{100.0 / held_out_failures:.1f} percentage points, and the Random Forest failure recall "
         f"Wilson 95% interval is [{wilson[0]:.3f}, {wilson[1]:.3f}]. Percentile bootstrap "
-        f"intervals ({rounds} resamples of the {held_out_records} held-out records, seed {seed}) "
-        f"for the primary Random Forest are [{boot_ap['lower']:.3f}, {boot_ap['upper']:.3f}] for "
-        f"AP (prevalence {prevalence:.3f}) and [{boot_auc['lower']:.3f}, {boot_auc['upper']:.3f}] "
-        "for ROC-AUC, so chance-level ranking cannot be excluded. Intervals this wide do not "
-        "support strong deployment claims.",
+        f"intervals ({rounds} IID row resamples of the {held_out_records} held-out records, "
+        f"seed {seed}) are post-hoc descriptive summaries and not time-aware because they "
+        f"ignore timestamp grouping. For the primary Random Forest they are "
+        f"[{boot_ap['lower']:.3f}, {boot_ap['upper']:.3f}] for AP (prevalence {prevalence:.3f}) "
+        f"and [{boot_auc['lower']:.3f}, {boot_auc['upper']:.3f}] for ROC-AUC, so chance-level "
+        "ranking cannot be excluded. Intervals this wide do not support strong deployment "
+        "claims.",
         tone="warn",
     )
     with st.expander("Bootstrap intervals for all evaluated models"):
@@ -289,10 +293,23 @@ def main() -> None:
     lift_pairs = ", ".join(
         f"{int(row.budget_pct)}%: {row.lift:.2f}x" for row in risk.itertuples()
     )
+    predictions = ui.read_table(dashboard.EVAL_DIR / "heldout_predictions.csv")
+    tie = evaluation.risk_budget_tie_sensitivity(
+        predictions["y_true"].to_numpy(),
+        predictions["failure_score_uncalibrated"].to_numpy(),
+    ).set_index("budget_pct")
+    tie20 = tie.loc[20]
+    tie30 = tie.loc[30]
     st.caption(
         f"Ranking is independent of the 0.5 threshold and comes from saved Stage 2A held-out "
         f"predictions. Lift is modest and non-monotonic ({lift_pairs}); these budgets are "
-        "diagnostics rather than an operational inspection policy."
+        "diagnostics rather than an operational inspection policy. Ties are broken by input "
+        f"row order: the 5% and 10% cutoffs have no boundary tie, while at 20% the cutoff "
+        f"lies in a {int(tie20['tied_at_cutoff'])}-record tie group so captured failures can "
+        f"range from {int(tie20['min_failures_found'])} to {int(tie20['max_failures_found'])} "
+        f"of {held_out_failures} (deterministic {int(tie20['deterministic_failures_found'])}); "
+        f"at 30% the boundary tie does not change the captured count of "
+        f"{int(tie30['deterministic_failures_found'])}."
     )
     ui.show_figure(
         config.FIGURE_DIR / "stage2a_risk_budget.png",

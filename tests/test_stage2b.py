@@ -119,6 +119,111 @@ def test_accepts_legitimate_missing_tokens(columns):
     assert upload.excessive_missing_rows == []
 
 
+def test_rejects_boolean_feature_values_before_scoring(columns):
+    for token in ("True", "FALSE", "yes", "No", "T", "f"):
+        row = single_row(columns, "1.0")
+        row[columns.index("S003")] = token
+        with pytest.raises(dashboard.UploadValidationError) as info:
+            dashboard.validate_upload_csv(manual_csv(columns, [row]))
+        text = str(info.value)
+        assert "Boolean feature values found in 1 cell(s)" in text
+        assert "S003" in text and token in text
+    numeric = single_row(columns, "1.0")
+    numeric[columns.index("S003")] = "0"
+    upload = dashboard.validate_upload_csv(manual_csv(columns, [numeric]))
+    assert upload.frame["S003"].dtype == float
+    assert upload.frame.loc[0, "S003"] == 0.0
+
+
+def test_rejects_duplicate_csv_headers_before_pandas_renaming(columns):
+    payload = (",".join(columns + ["S000"]) + "\n" + ",".join(["1.0"] * 591) + "\n").encode("utf-8")
+    with pytest.raises(dashboard.UploadValidationError) as info:
+        dashboard.validate_upload_csv(payload)
+    text = str(info.value)
+    assert "Duplicate columns in CSV header" in text
+    assert "S000" in text
+
+
+def test_canonical_feature_frame_validates_dtype_order_and_duplicates(columns):
+    raw = dashboard.example_csv_bytes().decode("utf-8").splitlines()
+    header, rows = raw[0], raw[1:]
+    cells = [line for line in rows]
+    frame = pd.DataFrame(
+        [[cell if cell != "" else np.nan for cell in line.split(",")] for line in cells],
+        columns=columns,
+        dtype=object,
+    )
+    # Parse as strings like an uploaded CSV then convert canonically.
+    string_frame = frame.astype(str).replace("nan", np.nan)
+    canonical = dashboard.canonical_feature_frame(string_frame.astype(float))
+    assert canonical.dtypes.eq(float).all()
+    assert "S000" in list(canonical.columns)
+    with pytest.raises(ValueError, match="in order"):
+        dashboard.canonical_feature_frame(canonical[list(reversed(columns))])
+    with pytest.raises(ValueError, match="Duplicate feature columns"):
+        dashboard.canonical_feature_frame(pd.concat([canonical, canonical[["S000"]]], axis=1))
+    boolean = canonical.copy()
+    boolean["S001"] = True
+    with pytest.raises(ValueError, match="Boolean feature columns"):
+        dashboard.canonical_feature_frame(boolean)
+    nonnumeric = canonical.copy()
+    nonnumeric["S002"] = "abc"
+    with pytest.raises(ValueError, match="numeric values"):
+        dashboard.canonical_feature_frame(nonnumeric)
+
+
+def test_csv_export_sanitizes_spreadsheet_formulas(example_bytes):
+    upload = dashboard.validate_upload_csv(example_bytes)
+    results = dashboard.build_results(upload, model_key="random_forest").copy()
+    payloads = ["=1+1", "+SUM(A1)", "-2+3", "@cmd", "\t=evil", " =1+1"]
+    for index, value in enumerate(payloads):
+        results.loc[index, "predicted_class_at_0.5"] = value
+    text = dashboard.results_to_csv(results).decode("utf-8")
+    exported = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+    for value, exported_value in zip(payloads, exported["predicted_class_at_0.5"]):
+        assert exported_value == "'" + value
+
+
+def test_missing_checksum_registry_entry_blocks_loading(monkeypatch):
+    original = dashboard.read_json
+
+    def tampered_read_json(path):
+        payload = original(path)
+        if Path(path).name == "checksums.json":
+            payload.pop("artifacts/models/best_model.joblib", None)
+        return payload
+
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("joblib loader must not run without a checksum entry")
+
+    monkeypatch.setattr(dashboard, "read_json", tampered_read_json)
+    monkeypatch.setattr(dashboard, "_load_joblib_cached", spy)
+    with pytest.raises(dashboard.ModelIntegrityError) as info:
+        dashboard.load_verified_model("random_forest")
+    assert "Missing mandatory checksum registry entry" in str(info.value)
+    assert calls == []
+
+
+def test_missing_freeze_sha256_blocks_loading(monkeypatch):
+    freeze = json.loads(json.dumps(dashboard.load_freeze()))
+    del freeze["persisted_pipelines"]["random_forest"]["sha256"]
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("joblib loader must not run without a freeze digest")
+
+    monkeypatch.setattr(dashboard, "load_freeze", lambda: freeze)
+    monkeypatch.setattr(dashboard, "_load_joblib_cached", spy)
+    with pytest.raises(dashboard.ModelIntegrityError) as info:
+        dashboard.load_verified_model("random_forest")
+    assert "no mandatory SHA-256 entry" in str(info.value)
+    assert calls == []
+
+
 def test_rejects_missing_required_columns(columns):
     kept = [column for column in columns if column != "S123"]
     row = [cell for index, cell in enumerate(single_row(columns, "1.0")) if columns[index] != "S123"]
@@ -399,18 +504,21 @@ def test_scanner_page_template_downloads_and_rejects_bad_upload():
     assert not at.exception
     labels = [button.label for button in at.download_button]
     assert "Download CSV template (590-feature header)" in labels
-    assert "Download example input (5 unlabeled rows)" in labels
+    assert "Download illustrative example (5 training rows)" in labels
     assert len(at.file_uploader) == 1
     assert len(at.selectbox) == 1
     assert at.selectbox[0].value == "random_forest"
-    assert "Uncalibrated" in element_text(at)
+    page_text = element_text(at)
+    assert "Uncalibrated" in page_text
+    assert "illustrative demo only" in page_text.lower()
+    assert "not a performance evaluation" in page_text.lower()
     bad = b"S000,S001\n1,2\n"
     at.file_uploader[0].upload("bad.csv", bad, "text/csv").run()
     assert not at.exception
     assert at.error and "Missing required columns" in at.error[0].value
     assert [button.label for button in at.download_button] == [
         "Download CSV template (590-feature header)",
-        "Download example input (5 unlabeled rows)",
+        "Download illustrative example (5 training rows)",
     ]
     assert "Download ranked results CSV" not in [b.label for b in at.download_button]
 

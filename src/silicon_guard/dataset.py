@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
@@ -28,23 +29,66 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def verify_zip_digest(path: Path, expected_sha256: str = config.RAW_ZIP_SHA256) -> str:
+    """Verify the downloaded archive before any extraction."""
+    digest = sha256_file(path)
+    if digest != expected_sha256:
+        raise ValueError(
+            f"SECOM archive checksum mismatch: expected {expected_sha256[:12]}..., "
+            f"computed {digest[:12]}..."
+        )
+    return digest
+
+
+def safe_extract_zip(
+    archive_path: Path,
+    target_dir: Path,
+    expected_members: tuple[str, ...] = config.RAW_ARCHIVE_MEMBERS,
+) -> list[Path]:
+    """Extract only expected members after rejecting unsafe archive paths."""
+    target_dir = Path(target_dir).resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    extracted: list[Path] = []
+    with zipfile.ZipFile(archive_path) as archive:
+        corrupt = archive.testzip()
+        if corrupt is not None:
+            raise ValueError(f"Corrupt member in SECOM archive: {corrupt}")
+        for member in archive.infolist():
+            member_path = Path(member.filename)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise ValueError(f"Unsafe archive member path: {member.filename}")
+            destination = (target_dir / member_path).resolve()
+            if destination != target_dir and target_dir not in destination.parents:
+                raise ValueError(f"Archive member escapes target directory: {member.filename}")
+        missing = [name for name in expected_members if name not in archive.namelist()]
+        if missing:
+            raise ValueError(f"SECOM archive is missing expected members: {missing}")
+        for name in expected_members:
+            destination = target_dir / name
+            with archive.open(name) as source, open(destination, "wb") as output:
+                shutil.copyfileobj(source, output)
+            extracted.append(destination)
+    return extracted
+
+
 def download_raw(force: bool = False) -> Path:
-    """Download the official UCI archive if it is not already present."""
+    """Download and checksum-verify the official UCI archive."""
     config.RAW_DIR.mkdir(parents=True, exist_ok=True)
     if config.RAW_ZIP_FILE.exists() and not force:
+        verify_zip_digest(config.RAW_ZIP_FILE)
         return config.RAW_ZIP_FILE
     with urllib.request.urlopen(config.DATASET_URL, timeout=120) as response:
         config.RAW_ZIP_FILE.write_bytes(response.read())
+    verify_zip_digest(config.RAW_ZIP_FILE)
     return config.RAW_ZIP_FILE
 
 
 def ensure_raw_files() -> None:
-    """Extract the raw files, downloading the archive when required."""
+    """Extract the raw files safely, downloading and verifying when required."""
     if config.RAW_DATA_FILE.exists() and config.RAW_LABEL_FILE.exists():
         return
     download_raw()
-    with zipfile.ZipFile(config.RAW_ZIP_FILE) as archive:
-        archive.extractall(config.RAW_DIR)
+    safe_extract_zip(config.RAW_ZIP_FILE, config.RAW_DIR)
 
 
 def load_raw_features() -> pd.DataFrame:

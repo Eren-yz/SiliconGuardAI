@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import zipfile
+
 import pandas as pd
+import pytest
 
 from silicon_guard import config, dataset
 
@@ -57,3 +60,50 @@ def test_raw_files_untouched_by_pipeline():
     assert config.RAW_DATA_FILE.stat().st_size > 5_000_000
     assert config.RAW_LABEL_FILE.stat().st_size > 30_000
     assert config.RAW_NAMES_FILE.exists()
+
+
+def test_raw_zip_digest_matches_pinned_constant():
+    assert dataset.sha256_file(config.RAW_ZIP_FILE) == config.RAW_ZIP_SHA256
+    assert dataset.verify_zip_digest(config.RAW_ZIP_FILE) == config.RAW_ZIP_SHA256
+
+
+def test_zip_digest_mismatch_is_rejected(tmp_path):
+    archive = tmp_path / "secom.zip"
+    archive.write_bytes(b"not the trusted archive")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        dataset.verify_zip_digest(archive, config.RAW_ZIP_SHA256)
+
+
+def test_safe_extract_zip_extracts_only_expected_members(tmp_path):
+    archive = tmp_path / "mini.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for name in config.RAW_ARCHIVE_MEMBERS:
+            handle.writestr(name, f"content-{name}")
+        handle.writestr("ignored.txt", "ignored")
+    target = tmp_path / "raw"
+    extracted = dataset.safe_extract_zip(archive, target, config.RAW_ARCHIVE_MEMBERS)
+    assert [path.name for path in extracted] == list(config.RAW_ARCHIVE_MEMBERS)
+    for name in config.RAW_ARCHIVE_MEMBERS:
+        assert (target / name).read_text(encoding="utf-8") == f"content-{name}"
+    assert not (target / "ignored.txt").exists()
+
+
+def test_safe_extract_zip_rejects_traversal_and_missing_members(tmp_path):
+    traversal = tmp_path / "traversal.zip"
+    with zipfile.ZipFile(traversal, "w") as handle:
+        handle.writestr("../escape.txt", "bad")
+        for name in config.RAW_ARCHIVE_MEMBERS:
+            handle.writestr(name, "content")
+    with pytest.raises(ValueError, match="Unsafe archive member path"):
+        dataset.safe_extract_zip(
+            traversal, tmp_path / "out", config.RAW_ARCHIVE_MEMBERS
+        )
+    assert not (tmp_path / "escape.txt").exists()
+
+    incomplete = tmp_path / "incomplete.zip"
+    with zipfile.ZipFile(incomplete, "w") as handle:
+        handle.writestr("secom.data", "content")
+    with pytest.raises(ValueError, match="missing expected members"):
+        dataset.safe_extract_zip(
+            incomplete, tmp_path / "out2", config.RAW_ARCHIVE_MEMBERS
+        )

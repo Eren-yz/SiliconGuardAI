@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 from numpy.testing import assert_allclose
+from sklearn.base import clone
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
 
 from silicon_guard import config
 from silicon_guard.preprocessing import (
@@ -93,6 +96,27 @@ def test_column_dropping_is_not_rederived_from_test_data():
     assert transformed.shape[1] == len(step.kept_columns_)
 
 
+def test_column_dropping_selects_by_fitted_names_when_reordered():
+    frame, _ = synthetic_frame()
+    step = DropHighMissingColumns(0.5).fit(frame)
+    reordered = frame.loc[:, list(reversed(frame.columns))]
+    transformed = step.transform(reordered)
+    expected = step.transform(frame)
+    pd.testing.assert_frame_equal(transformed, expected)
+    assert list(transformed.columns) == step.kept_columns_
+
+
+def test_column_dropping_rejects_unexpected_or_duplicate_columns():
+    frame, _ = synthetic_frame()
+    step = DropHighMissingColumns(0.5).fit(frame)
+    renamed = frame.rename(columns={"F0": "unexpected"})
+    with pytest.raises(ValueError, match="do not match the fitted feature schema"):
+        step.transform(renamed)
+    duplicated = pd.concat([frame, frame[["F0"]]], axis=1)
+    with pytest.raises(ValueError, match="duplicate names"):
+        step.transform(duplicated)
+
+
 def test_transform_is_row_independent(train_arrays, test_features):
     features, target = train_arrays
     pipeline = build_pipeline(DummyClassifier(strategy="prior"), variant="select20")
@@ -156,11 +180,23 @@ def test_constant_features_are_removed(train_arrays):
 
 
 def test_clamped_select_k_handles_small_feature_sets():
-    frame = pd.DataFrame(np.random.default_rng(1).normal(size=(30, 3)), columns=list("abc"))
+    frame = pd.DataFrame(
+        np.random.default_rng(1).normal(size=(30, 3)), columns=list("abc")
+    )
     target = pd.Series([0] * 20 + [1] * 10)
     selector = ClampedSelectKBest(k=40).fit(frame, target)
-    assert selector.k == 3
+    assert selector.k == 40
+    assert selector.k_ == 3
     assert selector.transform(frame).shape[1] == 3
+    assert clone(selector).get_params()["k"] == 40
+    pipeline = Pipeline(
+        [
+            ("select", ClampedSelectKBest(k=40)),
+            ("model", DummyClassifier(strategy="prior")),
+        ]
+    ).fit(frame, target)
+    assert variant_description(pipeline)["selected_k"] == 3
+    assert pipeline.named_steps["select"].k == 40
 
 
 def test_pipeline_excludes_timestamp_and_label(train_arrays):

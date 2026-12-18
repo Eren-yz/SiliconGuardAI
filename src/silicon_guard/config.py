@@ -28,6 +28,8 @@ DOCUMENTED_INSTANCES = 1567
 DOCUMENTED_FEATURES = 591
 
 RAW_ZIP_FILE = RAW_DIR / "secom.zip"
+RAW_ZIP_SHA256 = "eea568baf3c2229096d7d294cf0b096b5502bd96d92c0b80a65b84714059be8e"
+RAW_ARCHIVE_MEMBERS = ("secom.data", "secom_labels.data", "secom.names")
 RAW_DATA_FILE = RAW_DIR / "secom.data"
 RAW_LABEL_FILE = RAW_DIR / "secom_labels.data"
 RAW_NAMES_FILE = RAW_DIR / "secom.names"

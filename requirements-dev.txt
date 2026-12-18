@@ -1,0 +1,3 @@
+-r requirements.txt
+# Development/test-only dependency
+pytest==9.2.0

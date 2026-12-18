@@ -16,10 +16,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install pinned dependencies
+      - name: Install pinned runtime and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements-dev.txt
       - name: Verify frozen artifacts and example inference
         run: python scripts/verify_release.py
       - name: Run test suite

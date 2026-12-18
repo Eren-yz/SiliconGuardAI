@@ -48,10 +48,30 @@ class DropHighMissingColumns(TransformerMixin, BaseEstimator):
 
     def transform(self, X):
         frame, is_frame = _as_frame(X)
+        if is_frame and frame.columns.duplicated().any():
+            raise ValueError("Input columns contain duplicate names")
         if frame.shape[1] != self.n_features_in_:
             raise ValueError("Unexpected number of input columns")
+        if is_frame:
+            expected = [str(column) for column in self.feature_names_in_]
+            actual = [str(column) for column in frame.columns]
+            missing = sorted(set(expected) - set(actual))
+            unexpected = sorted(set(actual) - set(expected))
+            if missing or unexpected:
+                details = []
+                if missing:
+                    details.append(f"missing: {missing[:8]}")
+                if unexpected:
+                    details.append(f"unexpected: {unexpected[:8]}")
+                raise ValueError(
+                    "Input columns do not match the fitted feature schema ("
+                    + "; ".join(details)
+                    + ")"
+                )
+            # Select fitted columns by name; input column order does not matter.
+            return frame.loc[:, self.kept_columns_]
         result = frame.iloc[:, np.flatnonzero(self.keep_mask_)]
-        return result if is_frame else result.to_numpy()
+        return result.to_numpy()
 
     def get_feature_names_out(self, input_features=None):
         names = self.feature_names_in_ if input_features is None else np.asarray(input_features, dtype=object)
@@ -59,12 +79,19 @@ class DropHighMissingColumns(TransformerMixin, BaseEstimator):
 
 
 class ClampedSelectKBest(SelectKBest):
-    """``SelectKBest`` that clamps ``k`` to the number of available features."""
+    """``SelectKBest`` that records the effective ``k`` without mutating ``k``.
+
+    ``k`` is the requested configuration value and must stay unchanged so that
+    cloning and introspection remain faithful. The fitted number of selected
+    features is stored separately as ``k_``.
+    """
 
     def fit(self, X, y):
         n_features = np.asarray(X).shape[1]
-        if self.k != "all" and int(self.k) > n_features:
-            self.k = n_features
+        if self.k == "all" or int(self.k) > n_features:
+            self.k_ = n_features
+        else:
+            self.k_ = int(self.k)
         return super().fit(X, y)
 
 
@@ -118,7 +145,7 @@ def variant_description(pipeline: Pipeline) -> dict:
             description["n_constant_removed"] = int((~step.get_support()).sum())
             description["n_after_variance_filter"] = int(step.get_support().sum())
         elif isinstance(step, ClampedSelectKBest):
-            description["selected_k"] = int(step.k)
+            description["selected_k"] = int(getattr(step, "k_", step.k))
         elif isinstance(step, PCA):
             description["pca_components"] = int(step.n_components_)
             description["pca_explained_variance_ratio_sum"] = float(

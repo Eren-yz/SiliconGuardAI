@@ -118,6 +118,120 @@ def build_folds(y_train: pd.Series) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(train, test) for train, test in splitter.split(np.zeros(len(y_train)), y_train)]
 
 
+FORWARD_CHAIN_CONFIGS = (
+    ("random_forest", "full", False),
+    ("logistic_regression_full", "full", True),
+    ("logistic_regression_select20", "select20", True),
+    ("logistic_regression_select40", "select40", True),
+    ("logistic_regression_pca95", "pca95", True),
+)
+
+
+def _frozen_config(model_name: str):
+    if model_name == "random_forest":
+        return RandomForestClassifier(
+            n_estimators=300,
+            max_features="sqrt",
+            random_state=config.RANDOM_STATE,
+            n_jobs=1,
+            max_depth=None,
+            class_weight=None,
+        )
+    return LogisticRegression(
+        alpha=10.0,
+        class_weight=None,
+        max_iter=2000,
+        random_state=config.RANDOM_STATE,
+    )
+
+
+def forward_chaining_cv(
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    timestamps: pd.Series,
+    n_blocks: int = 4,
+    model_names: tuple[str, ...] | None = None,
+) -> pd.DataFrame:
+    """Training-only forward-chaining diagnostic using the frozen Stage 1 configs.
+
+    Rows are ordered by timestamp and split into contiguous timestamp groups.
+    Fold ``i`` trains only on earlier groups and validates on the next group;
+    timestamps never cross the train/validation boundary. No held-out labels or
+    held-out rows are used, and results are diagnostic rather than a basis for
+    model or threshold selection.
+    """
+    from .evaluation import THRESHOLD, failure_scores
+
+    if not (len(X_train) == len(y_train) == len(timestamps)):
+        raise ValueError("X_train, y_train, and timestamps must have equal length")
+    names = model_names or tuple(name for name, _, _ in FORWARD_CHAIN_CONFIGS)
+    config_by_name = {
+        name: (variant, scale) for name, variant, scale in FORWARD_CHAIN_CONFIGS
+    }
+    order = np.argsort(timestamps.to_numpy(), kind="mergesort")
+    X = X_train.iloc[order].reset_index(drop=True)
+    y = y_train.iloc[order].reset_index(drop=True)
+    ordered_times = timestamps.iloc[order].reset_index(drop=True)
+    unique_times = np.sort(ordered_times.unique())
+    if len(unique_times) < n_blocks + 1:
+        raise ValueError("Not enough distinct timestamps for forward-chaining folds")
+    blocks = [
+        group
+        for group in np.array_split(unique_times, n_blocks + 1)
+        if len(group)
+    ]
+    rows = []
+    for fold, test_times in enumerate(blocks[1:], start=1):
+        train_times = np.concatenate(blocks[:fold])
+        train_mask = ordered_times.isin(train_times).to_numpy()
+        test_mask = ordered_times.isin(test_times).to_numpy()
+        X_tr, y_tr = X.loc[train_mask], y.loc[train_mask]
+        X_va, y_va = X.loc[test_mask], y.loc[test_mask]
+        for model_name in names:
+            if model_name not in config_by_name:
+                raise ValueError(f"Unknown diagnostic model: {model_name}")
+            variant, scale = config_by_name[model_name]
+            pipeline = build_pipeline(
+                _frozen_config(model_name), variant=variant, scale=scale
+            )
+            pipeline.fit(X_tr, y_tr)
+            scores = failure_scores(pipeline, X_va)
+            both_classes = y_va.nunique() == 2
+            predicted = np.where(
+                scores >= THRESHOLD, config.FAIL_LABEL, config.PASS_LABEL
+            )
+            actual_failures = int((y_va == config.FAIL_LABEL).sum())
+            recall = (
+                float(
+                    ((predicted == config.FAIL_LABEL) & (y_va == config.FAIL_LABEL)).sum()
+                    / actual_failures
+                )
+                if actual_failures
+                else float("nan")
+            )
+            rows.append(
+                {
+                    "model": model_name,
+                    "fold": fold,
+                    "train_rows": int(train_mask.sum()),
+                    "validation_rows": int(test_mask.sum()),
+                    "validation_failures": actual_failures,
+                    "train_end_timestamp": ordered_times[train_mask].max(),
+                    "validation_start_timestamp": ordered_times[test_mask].min(),
+                    "average_precision": round(
+                        float(average_precision_score(y_va, scores)), 4
+                    )
+                    if both_classes
+                    else float("nan"),
+                    "roc_auc": round(float(roc_auc_score(y_va, scores)), 4)
+                    if both_classes
+                    else float("nan"),
+                    "failure_recall_at_0.5": round(recall, 4),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def _row_from_scores(model: str, variant: str, params: dict, scores: dict, seconds: float) -> dict:
     row = {
         "model": model,

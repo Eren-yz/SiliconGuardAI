@@ -210,17 +210,20 @@ def main() -> None:
         f"but chronological held-out AP fell to {rf['average_precision']:.3f} with ROC-AUC "
         f"{rf['roc_auc']:.3f}. The bootstrap 95% interval for held-out AP is "
         f"[{rf_boot['average_precision']['lower']:.3f}, {rf_boot['average_precision']['upper']:.3f}] "
-        f"and the ROC-AUC interval is [{rf_boot['roc_auc']['lower']:.3f}, {rf_boot['roc_auc']['upper']:.3f}], "
-        f"so chance-level ranking cannot be excluded. At the frozen {threshold:.1f} threshold the "
-        f"Random Forest predicts {int(rf['predicted_failures'])} failures (failure recall "
-        f"{rf['failure_recall']:.3f}). Only {split['test_class_balance']['fail_+1']} held-out failures "
-        "exist, so every metric carries wide uncertainty.",
+        f"and the ROC-AUC interval is [{rf_boot['roc_auc']['lower']:.3f}, {rf_boot['roc_auc']['upper']:.3f}]; "
+        "these are post-hoc descriptive IID row-resampled intervals and are not time-aware, "
+        "so chance-level ranking cannot be excluded. At the frozen "
+        f"{threshold:.1f} threshold the Random Forest predicts {int(rf['predicted_failures'])} "
+        f"failures (zero failure recall; failure recall {rf['failure_recall']:.3f}). Only "
+        f"{split['test_class_balance']['fail_+1']} held-out failures exist, so every metric "
+        "carries wide uncertainty.",
         tone="warn",
     )
     st.caption(
-        "Random stratified cross-validation is not temporal validation. Logistic Regression "
-        "ANOVA-20 is reported as a comparative finding from Stage 2A, not as a newly selected "
-        "primary model. Detailed reports: reports/stage2a_report.md and reports/stage2b_report.md."
+        "Random stratified cross-validation is not temporal validation, and selection CV "
+        "scores are not unbiased estimates. Logistic Regression ANOVA-20 is reported as a "
+        "comparative finding from Stage 2A, not as a newly selected primary model. Detailed "
+        "reports: reports/stage2a_report.md and reports/stage2b_report.md."
     )
     ui.footer()
 

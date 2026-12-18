@@ -9,6 +9,7 @@ pipelines; the default 0.5 threshold is never tuned here.
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 from dataclasses import dataclass, field
@@ -65,6 +66,8 @@ MODEL_CATALOG: dict[str, dict] = {
 }
 
 MISSING_TOKENS = frozenset({"", "NA", "NAN", "N/A", "NULL", "NONE"})
+BOOLEAN_TOKENS = frozenset({"TRUE", "FALSE", "T", "F", "YES", "NO"})
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 EXPORT_COLUMNS = (
     "input_row",
     "risk_rank",
@@ -159,6 +162,8 @@ def verify_model_artifact(model_key: str) -> tuple[Path, str]:
     record = freeze["persisted_pipelines"].get(model_key)
     if record is None:
         raise ModelIntegrityError(f"Model {model_key} is not in the frozen manifest")
+    if not record.get("sha256"):
+        raise ModelIntegrityError(f"Model {model_key} has no mandatory SHA-256 entry")
     path = config.PROJECT_ROOT / record["artifact"]
     actual = verify_sha256(path, record["sha256"], record["artifact"])
 
@@ -175,7 +180,11 @@ def verify_model_artifact(model_key: str) -> tuple[Path, str]:
             f"Schema artifact path mismatch for {record['artifact']}"
         )
     checksums = read_json(config.META_DIR / "checksums.json")
-    if record["artifact"] in checksums and checksums[record["artifact"]] != actual:
+    if record["artifact"] not in checksums:
+        raise ModelIntegrityError(
+            f"Missing mandatory checksum registry entry for {record['artifact']}"
+        )
+    if checksums[record["artifact"]] != actual:
         raise ModelIntegrityError(
             f"Checksum registry mismatch for {record['artifact']}"
         )
@@ -240,6 +249,15 @@ def _read_csv_text(text: str, errors: list[str]) -> pd.DataFrame | None:
     return None
 
 
+def _raw_header_columns(text: str) -> list[str] | None:
+    """Read the raw CSV header before pandas can rename duplicate columns."""
+    try:
+        header = next(csv.reader(io.StringIO(text)))
+    except (StopIteration, csv.Error):
+        return None
+    return [str(column).strip() for column in header]
+
+
 def validate_upload_csv(
     payload: bytes | str,
     expected_features: list[str] | None = None,
@@ -259,11 +277,29 @@ def validate_upload_csv(
     else:
         raise TypeError("payload must be bytes or str")
 
+    if not text.strip():
+        raise UploadValidationError(["Uploaded file is empty."])
+
+    raw_header = _raw_header_columns(text)
+    if raw_header is not None:
+        duplicate_header = sorted(
+            {column for column in raw_header if raw_header.count(column) > 1}
+        )
+        if duplicate_header:
+            raise UploadValidationError(
+                [
+                    f"Duplicate columns in CSV header ({len(duplicate_header)}): "
+                    f"{_preview(duplicate_header)}"
+                ]
+            )
+
     frame = _read_csv_text(text, errors)
     if frame is None:
         raise UploadValidationError(errors)
 
     expected = list(expected_features) if expected_features else feature_ids()
+    if len(expected) != len(set(expected)):
+        raise ValueError("expected_features must not contain duplicate column names")
     columns = [str(column).strip() for column in frame.columns]
     if len(columns) != len(set(columns)):
         duplicates = sorted({column for column in columns if columns.count(column) > 1})
@@ -294,8 +330,21 @@ def validate_upload_csv(
     numeric_flat = pd.to_numeric(flat.where(~missing_flat), errors="coerce")
     numeric_values = numeric_flat.to_numpy(dtype=float)
     missing_values = missing_flat.to_numpy(dtype=bool)
-    invalid_values = (~missing_values) & np.isnan(numeric_values)
-    nonfinite_values = (~missing_values) & (~invalid_values) & (~np.isfinite(numeric_values))
+    boolean_values = (~missing_values) & flat_upper.isin(BOOLEAN_TOKENS).to_numpy(dtype=bool)
+    invalid_values = (~missing_values) & (~boolean_values) & np.isnan(numeric_values)
+    nonfinite_values = (
+        (~missing_values)
+        & (~boolean_values)
+        & (~invalid_values)
+        & (~np.isfinite(numeric_values))
+    )
+    boolean_rows: list[str] = []
+    boolean_count = int(boolean_values.sum())
+    for position in np.flatnonzero(boolean_values)[:MAX_CELL_ERRORS]:
+        boolean_rows.append(
+            f"row {int(position) // n_columns + 1}, {expected[int(position) % n_columns]} "
+            f"= {flat.iloc[position]!r}"
+        )
     nonnumeric: list[str] = []
     nonnumeric_count = int(invalid_values.sum())
     for position in np.flatnonzero(invalid_values)[:MAX_CELL_ERRORS]:
@@ -309,6 +358,11 @@ def validate_upload_csv(
         nonfinite.append(
             f"row {int(position) // n_columns + 1}, {expected[int(position) % n_columns]} "
             f"= {flat.iloc[position]!r}"
+        )
+    if boolean_count:
+        errors.append(
+            f"Boolean feature values found in {boolean_count} cell(s) (use 0/1 numbers instead): "
+            + "; ".join(boolean_rows)
         )
     if nonnumeric_count:
         errors.append(
@@ -326,7 +380,7 @@ def validate_upload_csv(
     clean = pd.DataFrame(
         numeric_values.reshape(n_rows, n_columns),
         columns=expected,
-    )
+    ).astype(float)
     row_missing_counts = clean.isna().sum(axis=1).astype(int)
     all_missing_positions = np.flatnonzero(
         (row_missing_counts == len(expected)).to_numpy()
@@ -404,6 +458,33 @@ def inspection_budget_frame(n_rows: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def canonical_feature_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Validate feature columns and return a canonical float DataFrame."""
+    if not isinstance(frame, pd.DataFrame):
+        raise TypeError("Feature input must be a pandas DataFrame")
+    if frame.columns.duplicated().any():
+        duplicates = sorted(set(frame.columns[frame.columns.duplicated()]))
+        raise ValueError(f"Duplicate feature columns are not allowed: {_preview(duplicates)}")
+    expected = feature_ids()
+    if list(frame.columns) != expected:
+        raise ValueError("Feature columns must match the 590-column schema S000-S589 in order")
+    boolean_columns = [
+        str(column)
+        for column in frame.select_dtypes(include=["bool", "boolean"]).columns
+    ]
+    if boolean_columns:
+        raise ValueError(
+            "Boolean feature columns are not allowed: " + _preview(boolean_columns)
+        )
+    try:
+        canonical = frame.astype(float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Feature columns must contain numeric values") from exc
+    if not np.isfinite(canonical.to_numpy(dtype=float)[~canonical.isna().to_numpy()]).all():
+        raise ValueError("Feature values must be finite numbers or missing")
+    return canonical
+
+
 def build_results(
     validated: ValidatedUpload,
     pipeline=None,
@@ -412,7 +493,8 @@ def build_results(
     """Score a validated upload, rank deterministically, and flag budgets."""
     if pipeline is None:
         pipeline = load_verified_model(model_key)
-    scores = evaluation.failure_scores(pipeline, validated.frame)
+    features = canonical_feature_frame(validated.frame)
+    scores = evaluation.failure_scores(pipeline, features)
     if len(scores) != validated.n_rows:
         raise ValueError("Unexpected number of scores returned by the pipeline")
     if not np.isfinite(scores).all() or ((scores < 0.0) | (scores > 1.0)).any():
@@ -447,10 +529,21 @@ def build_results(
     return results.sort_values("risk_rank").reset_index(drop=True)
 
 
+def _sanitize_csv_cell(value):
+    """Prevent spreadsheet formula injection in exported text cells."""
+    if isinstance(value, str):
+        candidate = value.lstrip(" \t\r")
+        if candidate.startswith(CSV_FORMULA_PREFIXES):
+            return "'" + value
+    return value
+
+
 def results_to_csv(results: pd.DataFrame) -> bytes:
     """Deterministic CSV export ordered by risk rank (no labels or discovery rates)."""
     export = results.loc[:, list(EXPORT_COLUMNS)].copy()
     export["failure_score_uncalibrated"] = export["failure_score_uncalibrated"].round(6)
+    for column in export.select_dtypes(include=["object", "string"]).columns:
+        export[column] = export[column].map(_sanitize_csv_cell)
     return export.to_csv(index=False, lineterminator="\n").encode("utf-8")
 
 
@@ -473,7 +566,7 @@ def _example_csv_text(n_rows: int) -> str:
 
 
 def example_csv_bytes(n_rows: int = 5) -> bytes:
-    """Unlabeled example input: first SECOM rows (chronological training period)."""
+    """Illustrative demo input: first training-period rows, not an evaluation."""
     return _example_csv_text(n_rows).encode("utf-8")
 
 

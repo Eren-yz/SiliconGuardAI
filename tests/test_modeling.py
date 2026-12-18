@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 from numpy.testing import assert_allclose
 
-from silicon_guard import config, dataset, preprocessing
+from silicon_guard import config, dataset, modeling, preprocessing
 
 
 def test_best_model_predicts_only_valid_labels(best_model, train_arrays):
@@ -94,3 +94,67 @@ def test_summary_marks_test_partition_unevaluated():
     assert summary["test_partition_evaluated"] is False
     assert summary["cv_folds"]["interpretation"].startswith("random CV")
     assert summary["split"]["train_rows"] + summary["split"]["test_rows"] == 1567
+
+
+def test_forward_chaining_diagnostic_uses_only_earlier_timestamps():
+    rng = np.random.default_rng(11)
+    n_rows = 120
+    features = pd.DataFrame(
+        rng.normal(size=(n_rows, 8)), columns=[f"S{index:03d}" for index in range(8)]
+    )
+    labels = pd.Series(
+        [config.PASS_LABEL, config.FAIL_LABEL] * (n_rows // 2), name="label"
+    )
+    timestamps = pd.Series(
+        pd.date_range("2020-01-01", periods=30, freq="D").repeat(4)
+    )
+    result = modeling.forward_chaining_cv(
+        features,
+        labels,
+        timestamps,
+        n_blocks=4,
+        model_names=("logistic_regression_full",),
+    )
+    assert result["model"].unique().tolist() == ["logistic_regression_full"]
+    assert result["fold"].tolist() == [1, 2, 3, 4]
+    assert result["validation_rows"].tolist() == [24, 24, 24, 24]
+    assert result["train_rows"].tolist() == [24, 48, 72, 96]
+    assert result["validation_failures"].tolist() == [12, 12, 12, 12]
+    assert (result["train_end_timestamp"] < result["validation_start_timestamp"]).all()
+    assert result["failure_recall_at_0.5"].between(0.0, 1.0).all()
+    assert np.isfinite(result["roc_auc"].to_numpy()).all()
+    with pytest.raises(ValueError, match="Not enough distinct timestamps"):
+        modeling.forward_chaining_cv(
+            features.iloc[:8],
+            labels.iloc[:8],
+            timestamps=pd.Series([pd.Timestamp("2020-01-01")] * 8),
+            n_blocks=4,
+            model_names=("logistic_regression_full",),
+        )
+
+
+def test_runtime_and_dev_dependencies_are_declared_separately():
+    import tomllib
+
+    requirements = (config.PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    dev_requirements = (config.PROJECT_ROOT / "requirements-dev.txt").read_text(
+        encoding="utf-8"
+    )
+    pyproject = tomllib.loads(
+        (config.PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert "pytest" not in requirements.lower()
+    assert "pytest==" in dev_requirements
+    assert "-r requirements.txt" in dev_requirements
+    direct = {
+        "pandas",
+        "numpy",
+        "scikit-learn",
+        "matplotlib",
+        "seaborn",
+        "joblib",
+        "streamlit",
+    }
+    declared = {item.split("==")[0].split(">=")[0] for item in pyproject["project"]["dependencies"]}
+    assert direct <= declared
+    assert not any(dep.startswith("pytest") for dep in pyproject["project"]["dependencies"])

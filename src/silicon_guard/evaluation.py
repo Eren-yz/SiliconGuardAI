@@ -124,7 +124,12 @@ def bootstrap_confidence(
     rounds: int = BOOTSTRAP_ROUNDS,
     seed: int = config.RANDOM_STATE,
 ) -> dict:
-    """Percentile bootstrap over held-out rows (fixed seed, no tuning)."""
+    """Percentile IID bootstrap over held-out rows (post-hoc descriptive only).
+
+    Resampling individual rows ignores timestamp grouping and chronological
+    dependence, so these intervals are not time-aware and are reported only as
+    post-hoc descriptive uncertainty summaries (fixed seed, no tuning).
+    """
     y_true = np.asarray(y_true)
     rng = np.random.default_rng(seed)
     values = {key: [] for key in METRIC_KEYS}
@@ -186,7 +191,11 @@ def risk_budget_table(
     scores: np.ndarray,
     budgets: tuple[float, ...] = INSPECTION_BUDGETS,
 ) -> pd.DataFrame:
-    """Rank records by failure score and report capture at fixed budgets."""
+    """Rank records by failure score and report capture at fixed budgets.
+
+    Ties are broken deterministically by input row order via a stable sort.
+    ``risk_budget_tie_sensitivity`` reports the worst/best tie-break range.
+    """
     y_true = np.asarray(y_true)
     n_rows = len(y_true)
     failures = int((y_true == config.FAIL_LABEL).sum())
@@ -211,6 +220,57 @@ def risk_budget_table(
                 "expected_failures_if_random": round(expected, 3),
                 "lift": round(found / expected, 3) if expected else None,
                 "held_out_failure_rate": round(prevalence, 4),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def risk_budget_tie_sensitivity(
+    y_true: np.ndarray,
+    scores: np.ndarray,
+    budgets: tuple[float, ...] = INSPECTION_BUDGETS,
+) -> pd.DataFrame:
+    """Failure capture at each budget under worst/best tie-breaking at cutoff."""
+    y_true = np.asarray(y_true)
+    scores = np.asarray(scores, dtype=float)
+    n_rows = len(y_true)
+    failures = int((y_true == config.FAIL_LABEL).sum())
+    order = np.argsort(-scores, kind="stable")
+    ordered_scores = scores[order]
+    ordered_failures = y_true[order] == config.FAIL_LABEL
+    rows = []
+    for budget in budgets:
+        inspected = inspected_count(n_rows, budget)
+        cutoff = float(ordered_scores[inspected - 1])
+        above = ordered_scores > cutoff
+        tied = ordered_scores == cutoff
+        needed = inspected - int(above.sum())
+        above_failures = int(ordered_failures[above].sum())
+        tied_failures = int(ordered_failures[tied].sum())
+        tied_total = int(tied.sum())
+        deterministic = int(ordered_failures[:inspected].sum())
+        min_found = above_failures + max(0, needed - (tied_total - tied_failures))
+        max_found = above_failures + min(needed, tied_failures)
+        boundary_tie = bool(
+            inspected < n_rows and ordered_scores[inspected] == cutoff
+        )
+        rows.append(
+            {
+                "budget": budget,
+                "budget_pct": int(round(budget * 100)),
+                "records_inspected": inspected,
+                "cutoff_score": round(cutoff, 6),
+                "boundary_tie": boundary_tie,
+                "tied_at_cutoff": tied_total,
+                "deterministic_failures_found": deterministic,
+                "min_failures_found": int(min_found),
+                "max_failures_found": int(max_found),
+                "min_failure_coverage": round(
+                    min_found / failures if failures else 0.0, 4
+                ),
+                "max_failure_coverage": round(
+                    max_found / failures if failures else 0.0, 4
+                ),
             }
         )
     return pd.DataFrame(rows)

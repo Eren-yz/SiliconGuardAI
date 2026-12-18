@@ -39,13 +39,27 @@ def degeneracy_summary(features: pd.DataFrame, target: pd.Series) -> dict:
     nunique = features.nunique(dropna=True)
     constant_ids = sorted(nunique[nunique <= 1].index)
     duplicate_rows = int(features.duplicated(keep="first").sum())
-    frames = features.fillna(_SENTINEL).T
-    column_groups = pd.Series(features.columns).groupby(row_hashes(frames).to_numpy())
-    duplicate_column_groups = [
-        [str(col) for col in group]
-        for group in column_groups.apply(list)
-        if len(group) > 1
-    ]
+    filled = features.fillna(_SENTINEL)
+    buckets: dict[str, list] = {}
+    for column in features.columns:
+        key = pd.util.hash_pandas_object(filled[column], index=False).to_numpy().tobytes()
+        buckets.setdefault(key, []).append(column)
+    duplicate_column_groups: list[list[str]] = []
+    for candidates in buckets.values():
+        if len(candidates) < 2:
+            continue
+        verified: list[list] = []
+        for column in candidates:
+            for group in verified:
+                if filled[column].equals(filled[group[0]]):
+                    group.append(column)
+                    break
+            else:
+                verified.append([column])
+        duplicate_column_groups.extend(
+            [str(column) for column in group] for group in verified if len(group) > 1
+        )
+    duplicate_column_groups = sorted(duplicate_column_groups, key=lambda group: group[0])
     hashes = row_hashes(features)
     label_spread = target.groupby(hashes).nunique()
     conflicting_groups = label_spread[label_spread > 1]

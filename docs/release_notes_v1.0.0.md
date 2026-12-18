@@ -45,7 +45,8 @@ added, and frozen evaluation results were not modified.
 - **Clean environment:** isolated Python 3.12.13 virtual environment, pinned
   dependencies installed with `uv pip install --system-certs` (TLS verification
   enabled, OS trust store). All 51 installed packages were compatible.
-- **Tests:** 77 passed in the clean environment.
+- **Tests:** 77 passed at the v1.0.0 release (the suite was expanded to 96 tests
+  in the post-audit corrective revision; see `CHANGELOG.md`).
 - **Artifact integrity:** 20 Stage 1 manifest entries, 16 Stage 2A manifest entries,
   and 9 freeze pins (5 model artifacts, split, 3 raw files) verified by SHA-256.
 - **Runtime:** local Streamlit startup from the clean environment, five-row example
@@ -67,8 +68,17 @@ and `stage3_small_viewport.png`).
 ## Known limitations
 
 - Small, single-dataset study; 17 held-out failures give wide uncertainty.
-- Random training-partition CV is not a temporal validation result.
-- Anonymous feature identifiers carry no physical sensor meaning.
+- Random training-partition CV is not a temporal validation result; bootstrap
+  intervals are post-hoc IID row-level summaries and are not time-aware.
+- Hyperparameter search used a small exhaustive grid, not stratified-uniform
+  sampling or Latin Hypercube sampling (LHS); Random Forest importance is
+  impurity-based and permutation/consumer-permutation sensitivity was not
+  assessed.
+- Anonymous feature identifiers carry no physical sensor meaning; no `p1`-`p4`
+  features exist and standardized Logistic Regression coefficients are collinear
+  and not causal effects.
+- Scores are uncalibrated; Brier/ECE are not reported. Inspection-budget cutoffs
+  can contain ties (20% cutoff: 5-6 captured failures by tie order).
 - The dashboard is an exploratory prototype, not a production defect detector.
 
 ## Licensing

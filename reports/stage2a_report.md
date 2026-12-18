@@ -44,8 +44,7 @@ The held-out result is clearly weaker than the Stage 1 estimate. Random Forest
 AP is 0.091 against a 0.054 failure
 prevalence and its ROC-AUC is 0.609; the bootstrap
 intervals in section 7 include chance-level performance, so this partition does
-not support a reliable ranking claim. Models predicting at least one held-out failure at threshold 0.5: logistic_regression_full (4 records, balanced accuracy 0.555), logistic_regression_select20 (1 record, balanced accuracy 0.529), logistic_regression_select40 (1 record, balanced accuracy 0.529), logistic_regression_pca95 (4 records, balanced accuracy 0.555). Models predicting no failures: random_forest. Failure scores
-are **uncalibrated** ranking scores, not verified probabilities.
+not support a reliable ranking claim. Models predicting at least one held-out failure at threshold 0.5: logistic_regression_full (4 records, balanced accuracy 0.555), logistic_regression_select20 (1 record, balanced accuracy 0.529), logistic_regression_select40 (1 record, balanced accuracy 0.529), logistic_regression_pca95 (4 records, balanced accuracy 0.555). Models predicting no failures: random_forest. In particular, the primary Random Forest has **zero failure recall** at the fixed 0.5 threshold (0 of 17 held-out failures flagged). Failure scores are **uncalibrated** ranking scores, not verified probabilities.
 
 ## 3. Stage 1 cross-validation versus held-out
 
@@ -78,13 +77,17 @@ are **uncalibrated** ranking scores, not verified probabilities.
 | logistic_regression_pca95 | mcc | 0.049 | 0.020 | 0.224 | 0.175 |
 
 Delta = held-out minus CV mean. On the later period the Random Forest lost
-0.133 AP (0.224 to
-0.091) and 0.154 ROC-AUC
-(0.763 to 0.609), while all four frozen
-Logistic Regression pipelines scored slightly above their CV means. With 17
-held-out failures these gaps sit inside sampling noise, but the direction is
-informative: the random-CV model ordering (Random Forest first) is not
-reproduced chronologically.
+0.133 AP (0.224 to 0.091) and 0.154 ROC-AUC
+(0.763 to 0.609), with zero failure recall at the fixed 0.5 threshold.
+Among the four Logistic Regression variants, held-out AP was above the CV mean
+for all four, but ROC-AUC was not: `logistic_regression_select40` ROC-AUC fell
+from 0.669 to 0.640 (delta -0.029) even though its AP rose from 0.142 to 0.204
+(delta +0.062). The other three rose on both metrics:
+full AP +0.078 / ROC-AUC +0.145, select20 AP +0.176 / ROC-AUC +0.096, and
+pca95 AP +0.079 / ROC-AUC +0.136. These are single-partition comparisons, not
+evidence that any variant generalises better. With 17 held-out failures the
+gaps sit inside sampling uncertainty, but the random-CV model ordering
+(Random Forest first) is not reproduced chronologically.
 
 ## 4. Random Forest risk ranking at fixed inspection budgets
 
@@ -105,6 +108,14 @@ failure score. Lift is modest and non-monotonic: 1.15x at 5%,
 inspection); the 20% budget captures 35% of the
 failures. Given the weak ranking signal, these budgets are diagnostics rather than
 an operational inspection policy.
+
+Tie sensitivity at the budget cutoffs: the 5% and 10% cutoffs have no
+boundary tie. At 20% the cutoff score 0.116667 falls inside a 6-record tie
+group, so tie-breaking can change captured failures from 5 (coverage 0.294,
+lift 1.46x) to the deterministic 6 (coverage 0.353, lift 1.75x). At 30% the
+cutoff score 0.100000 also falls inside a tie group (9 tied records), but all
+tied records at the selected cutoff are passes, so the captured count stays 7
+regardless of tie order. Ties are broken by input row order in the saved table.
 
 ## 5. Feature reduction comparison (held-out, frozen pipelines)
 
@@ -157,6 +168,14 @@ operating point at the default threshold.
   313.
 - All identifiers are anonymous (`S000`-`S589`). No physical sensor meaning,
   unit, or process interpretation is claimed.
+- Coefficient interpretation and collinearity: this repository contains no
+  features named `p1`-`p4` and no saved raw-vs-standardized coefficient table.
+  The Logistic Regression pipelines receive standardized features
+  (`StandardScaler` inside each pipeline), so coefficients would be on a
+  standardized scale, not raw-unit effects. The audit's 7 exact duplicate-column
+  groups (sizes 3, 4, 5, 10, 15, 33, and 41) remain in the full feature set,
+  creating exact collinearity; individual coefficients are unstable and are not
+  interpreted as causal or per-unit effects.
 
 ## 7. Uncertainty and interpretation
 
@@ -164,7 +183,10 @@ operating point at the default threshold.
   0.000 with a Wilson 95% interval of
   [0.000, 0.184]; a single record moves recall by
   0.059.
-- Bootstrap 95% intervals (2000 resamples, seed 42) for the Random Forest:
+- Bootstrap 95% intervals (2000 IID row resamples of the 313 held-out records,
+  seed 42) are post-hoc descriptive summaries, not pre-registered bounds; they
+  resample individual rows and ignore timestamp grouping and chronological
+  dependence, so they are not time-aware. For the Random Forest:
   AP [0.045,
   0.223],
   ROC-AUC [0.477,
@@ -174,30 +196,39 @@ operating point at the default threshold.
   The AP interval starts below the 0.054 held-out prevalence and the
   ROC-AUC interval includes 0.5, so chance-level ranking cannot be excluded.
   Intervals this wide do not support strong claims about deployment accuracy.
+- Brier score and expected calibration error (ECE) are not part of the saved
+  Stage 2A tables. Because failure scores are uncalibrated, any Brier/ECE
+  calculation would be post-hoc descriptive only and would not establish
+  calibration or justify an operational threshold.
 - Random stratified CV inside the training partition answers "how well does the
-  model generalise to randomly held-out records from the same period". The
+  model generalise to randomly held-out records from the same period". The same
+  random folds were used for model and hyperparameter selection, so CV means are
+  model-selection scores, not unbiased generalisation estimates. The
   chronological test evaluates a later period, so drift, process changes, and
   seasonality are inside the estimate. The two numbers are not interchangeable;
   the held-out value is the honest one for future records.
+- A training-only forward-chaining diagnostic (`modeling.forward_chaining_cv`)
+  can score later training-period timestamp blocks using only earlier training
+  blocks and the same frozen configurations. It is documented as a diagnostic
+  only: it uses no held-out rows or labels, was not used for selection, and does
+  not establish better generalisation.
 - Because scores are uncalibrated, any operational threshold must be chosen and
   validated on data that is not used for this report.
 
 ## 8. Reproducible installation (TLS)
 
-The previous `--trusted-host` advice has been removed; certificate verification
-is never disabled.
+Certificate verification is never disabled and `--trusted-host` must not be used.
 
-- Preferred: `uv pip install --python .venv\Scripts\python.exe --system-certs -r requirements.txt`
+- Runtime dependencies: `-r requirements.txt`
+- Development/test dependencies: `-r requirements-dev.txt` (adds pytest)
+- Preferred: `uv pip install --python .venv/Scripts/python.exe --system-certs -r requirements.txt`
   (uv resolves certificates through the operating-system store).
 - pip: `python -m pip install --use-feature=truststore -r requirements.txt`
   (uses the OS store through `truststore`).
-- Verified in this environment: `pip download --use-feature=truststore six==1.16.0`
-  succeeded over HTTPS, and `uv pip install --system-certs --dry-run -r requirements.txt`
-  reported `Checked 8 packages / Would make no changes`.
-- Remaining blocker: this network still terminates TLS with a private CA. Secure
-  installation works only because that CA is installed in the OS store; a host
-  without it must obtain the corporate CA certificate rather than disabling
-  verification.
+- On a network with a private TLS-terminating proxy, install the organization's
+  CA certificate in the operating-system trust store; the commands above then
+  work unchanged. No environment-specific install success or package count is
+  recorded in this generated report.
 
 ## 9. Artifacts
 
@@ -206,11 +237,24 @@ is never disabled.
 - `artifacts/metadata/stage2a_freeze.json`, `stage2a_summary.json`.
 - `artifacts/figures/stage2a_*.png`: PR/ROC, confusion matrices, risk budget,
   CV vs held-out, Random Forest importance.
-- Stage 1 files (dataset, split, models, 37 tests) are unchanged.
+- Stage 1 artifacts were not modified by Stage 2A; the Stage 2A checksum
+  manifest pins the evaluation tables, figures, freeze/summary metadata, and
+  this report.
 
 ## 10. Limitations
 
-- 313 held-out records and 17 failures limit statistical power.
+- 313 held-out records and 17 failures limit statistical power; a single
+  failure moves recall by 0.059.
 - No calibration, no threshold optimisation, and no new algorithms in this stage.
-- Anonymous features prevent any process-level or causal interpretation.
-- This stage is an offline estimate; no production claim is made.
+  Bootstrap intervals are IID row-level post-hoc summaries and not time-aware;
+  Brier/ECE and calibration curves are not reported.
+- Hyperparameter search was an exhaustive small grid, not stratified-uniform
+  random search or Latin Hypercube sampling (LHS); no sampling sensitivity
+  analysis was performed.
+- Random Forest importance is impurity-based (MDI), not permutation importance;
+  permutation and consumer-permutation sensitivity were not assessed, and
+  duplicated or correlated feature groups can share or mask importance.
+- Anonymous features prevent any process-level or causal interpretation; no
+  `p1`-`p4` identifiers exist and standardized Logistic Regression coefficients
+  are not raw-unit or causal effects.
+- This stage is an offline estimate; no production or deployment claim is made.
